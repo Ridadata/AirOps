@@ -1,0 +1,20 @@
+# Pinning actions to SHAs trades one risk for another: the pin cannot be moved
+# under us, but it also stops receiving fixes unless something moves it
+# deliberately. This is that something. Without it, "pinned" quietly becomes
+# "stale", which is the worse of the two failure modes over a year.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(ci)" }
+
+  # The toolchain is upper-bounded in pyproject after an unpinned ruff release
+  # broke a green build with no code change on our side. Dependabot proposes the
+  # bound moves as reviewable pull requests, so crossing a major version stays a
+  # decision rather than a surprise.
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(deps)" }
+    open-pull-requests-limit: 5

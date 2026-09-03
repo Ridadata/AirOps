@@ -1,32 +1,66 @@
 # CI reflects what exists TODAY. No Terraform scan, no container scan, no dbt
 # build, no integration services -- those components do not exist yet, and a
 # workflow that references them would be aspiration, not verification.
+#
+# Actions are pinned to commit SHAs, not tags. A tag is mutable: whoever controls
+# the action repository can repoint v7 at different code, and this workflow holds
+# a token and reads the whole tree. The version comment is the human-readable
+# half; the SHA is the half that is actually enforced. Dependabot moves them.
 name: ci
 
 on:
   push: { branches: [main] }
   pull_request:
 
+# The job only reads the tree. Anything the default token grants beyond that is
+# blast radius for no benefit.
+permissions:
+  contents: read
+
+# A superseded push has nothing left to prove; cancel it rather than pay for it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: pyproject.toml
+
       - name: install
+        id: install
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+
+      # Every check runs even when an earlier one fails, so one push reports
+      # everything that is wrong. Stopping at the first failure once let a
+      # formatter complaint hide a test-collection error for a whole round trip.
+      # They are skipped only if the install itself failed, where the results
+      # would be noise.
       - name: ruff format
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: ruff format --check .
+
       - name: ruff lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: ruff check .
+
       - name: mypy
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: mypy airops
+
       - name: import boundaries (core must stay pure)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: lint-imports
+
       - name: tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pytest tests/unit -q
