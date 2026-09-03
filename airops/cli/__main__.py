@@ -200,6 +200,15 @@ def cmd_query(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Every command here prints evidence -- Polars tables drawn with box characters,
+    # and airport data carrying non-ASCII names. On Windows, stdout falls back to
+    # the ANSI code page whenever it is not a console, so redirecting `validate`
+    # into a file or a pipe crashed with UnicodeEncodeError halfway through the
+    # results. A command whose output cannot be captured is not usable as evidence.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
     p = argparse.ArgumentParser(prog="airops", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
 

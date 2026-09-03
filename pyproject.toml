@@ -3,25 +3,31 @@ name = "airops"
 version = "0.1.0"
 description = "Open-data aviation operations reconstruction from ADS-B and weather"
 requires-python = ">=3.12"
+# Bounded at both ends. The floors say what is tested; the ceilings exist because
+# an unbounded dependency is a scheduled outage -- a ruff release with no change
+# on our side already turned a green build red, and these are the libraries the
+# pipeline is actually built on. Crossing any of these majors is a decision, made
+# against evidence, on a Dependabot pull request.
 dependencies = [
-    "pydantic>=2.8",          # contract definition + boundary validation (NOT per-row bulk)
-    "pyarrow>=25.0.1",          # canonical bulk representation
-    "polars>=1.44.1",            # vectorised parse/filter/transform over Arrow
-    "clickhouse-connect>=0.8", # ClickHouse client with Arrow insert support
-    "httpx>=0.28.1",            # reference/OPDI downloads
+    "pydantic>=2.8,<3",              # contract definition + boundary validation (NOT per-row bulk)
+    "pyarrow>=25.0.1,<26",           # canonical bulk representation
+    "polars>=1.44.1,<2",             # vectorised parse/filter/transform over Arrow
+    "clickhouse-connect>=1.7,<2",    # ClickHouse client with Arrow insert support
+    "httpx>=0.28.1,<1",              # reference/OPDI downloads
 ]
 
 [project.optional-dependencies]
 dev = [
-    # Upper-bounded deliberately. These were unpinned, so a ruff release changed
-    # formatting behaviour and broke CI with no code change on our side. mypy and
-    # pytest are held below their next major for the same reason: crossing a major
-    # version is a migration to do on purpose, not one to discover from a red build.
+    # Same rule as above. mypy 2 was taken on purpose, not by drift: it was run
+    # against the CI scope first and reported the identical clean result as 1.20
+    # over all 27 modules. pytest 9 has had no such check, so it stays bounded
+    # until it gets one -- the bound is there to force the question, not to
+    # answer it.
     "ruff>=0.16.6,<0.17",
     "mypy>=2.3.1,<3",
     "pytest>=8.3,<9",
     "pre-commit>=3.8,<5",
-    "import-linter>=2.14,<3",  # enforces: airops.core must not import infrastructure
+    "import-linter>=2.14,<3",        # enforces: airops.core must not import infrastructure
 ]
 
 [project.scripts]
