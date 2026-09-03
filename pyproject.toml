@@ -13,11 +13,15 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "ruff>=0.6",
-    "mypy>=1.11",
-    "pytest>=8.3",
-    "pre-commit>=3.8",
-    "import-linter>=2.0",     # enforces: airops.core must not import infrastructure
+    # Upper-bounded deliberately. These were unpinned, so a ruff release changed
+    # formatting behaviour and broke CI with no code change on our side. mypy and
+    # pytest are held below their next major for the same reason: crossing a major
+    # version is a migration to do on purpose, not one to discover from a red build.
+    "ruff>=0.16.6,<0.17",
+    "mypy>=1.11,<2",
+    "pytest>=8.3,<9",
+    "pre-commit>=3.8,<5",
+    "import-linter>=2.0,<3",  # enforces: airops.core must not import infrastructure
 ]
 
 [project.scripts]
@@ -33,6 +37,12 @@ include = ["airops*"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Ruff 0.16 began formatting Python inside Markdown fences. The snippets in the
+# planning documents are hand-aligned illustrations of the frozen contracts --
+# reading the schema as a column-aligned table is the entire point of them --
+# and the real modules they mirror are formatted and parity-tested. Reformatting
+# the prose copies would make the documents worse and verify nothing.
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
