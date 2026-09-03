@@ -18,7 +18,7 @@ dev = [
     # pytest are held below their next major for the same reason: crossing a major
     # version is a migration to do on purpose, not one to discover from a red build.
     "ruff>=0.16.6,<0.17",
-    "mypy>=1.11,<2",
+    "mypy>=2.3.1,<3",
     "pytest>=8.3,<9",
     "pre-commit>=3.8,<5",
     "import-linter>=2.14,<3",  # enforces: airops.core must not import infrastructure
