@@ -1,0 +1,17 @@
+# core.autocrlf=true would hand a fresh clone CRLF line endings, and bash then
+# fails on the trailing \r with "$'\r': command not found". The fetch scripts
+# are the download path for the whole corpus, so pin them to LF explicitly.
+*.sh   text eol=lf
+*.py   text eol=lf
+*.sql  text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.md   text eol=lf
+Makefile text eol=lf
+
+# Never normalise fixture bytes: these exist to reproduce parser behaviour.
+*.csv  binary
+*.tar  binary
+*.gz   binary
+*.parquet binary
