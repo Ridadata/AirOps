@@ -21,7 +21,7 @@ dev = [
     "mypy>=1.11,<2",
     "pytest>=8.3,<9",
     "pre-commit>=3.8,<5",
-    "import-linter>=2.0,<3",  # enforces: airops.core must not import infrastructure
+    "import-linter>=2.14,<3",  # enforces: airops.core must not import infrastructure
 ]
 
 [project.scripts]
