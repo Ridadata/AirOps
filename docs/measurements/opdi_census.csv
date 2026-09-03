@@ -1,0 +1,5 @@
+ades,opdi_arrivals,unique_icao24,eligible_touchdowns,distinct_runways,date,asma_crossings,icao24_overlap_with_corpus,coverage_pct
+EBBR,276,203,270,4,2022-06-27,0,202,97.8
+EDDK,227,173,152,2,2022-06-27,0,170,67.0
+EDDL,258,188,240,3,2022-06-27,0,188,93.0
+EHAM,646,432,618,6,2022-06-27,0,432,95.7
