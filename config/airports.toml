@@ -1,0 +1,41 @@
+# Scope frozen on Day 1. See project_description.md 7.2 for the selection rationale:
+# the bbox is the largest that still costs 1 OpenSky credit (<=25 sq deg), and every
+# anchor airport's full 40 NM ASMA ring must fit inside it.
+#
+# DAY 1 CORRECTION: the spec (7.2) gave lon 3.0-8.0 and claimed EDDK fitted. It does
+# not -- EDDK's ring reaches lon 8.199. Shifted 0.25 deg east; still exactly 25 sq deg.
+
+[bbox]
+name = "nw-europe"
+lat_min = 49.5
+lat_max = 54.5
+lon_min = 3.25
+lon_max = 8.25
+
+[[airports]]
+icao = "EHAM"
+name = "Amsterdam Schiphol"
+lat = 52.30907
+lon = 4.763385
+elevation_m = -3.35      # -11 ft; below sea level, which is exactly why QNH correction matters
+
+[[airports]]
+icao = "EBBR"
+name = "Brussels"
+lat = 50.901402
+lon = 4.484440
+elevation_m = 56.08      # 184 ft
+
+[[airports]]
+icao = "EDDL"
+name = "Dusseldorf"
+lat = 51.289501
+lon = 6.766780
+elevation_m = 44.81      # 147 ft
+
+[[airports]]
+icao = "EDDK"
+name = "Cologne Bonn"
+lat = 50.865898
+lon = 7.142740
+elevation_m = 92.05      # 302 ft

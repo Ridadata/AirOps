@@ -1,0 +1,32 @@
+# CI reflects what exists TODAY. No Terraform scan, no container scan, no dbt
+# build, no integration services -- those components do not exist yet, and a
+# workflow that references them would be aspiration, not verification.
+name: ci
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: ruff format
+        run: ruff format --check .
+      - name: ruff lint
+        run: ruff check .
+      - name: mypy
+        run: mypy airops
+      - name: import boundaries (core must stay pure)
+        run: lint-imports
+      - name: tests
+        run: pytest tests/unit -q

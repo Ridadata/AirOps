@@ -1,0 +1,30 @@
+# Day 1 services only. No orchestrator (ADR-020), no API/UI yet -- those arrive
+# on Day 5. CI reflects reality; so does this file.
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    container_name: airops-clickhouse
+    ports:
+      - "8123:8123"   # HTTP interface (clickhouse-connect uses this)
+      - "9000:9000"   # native protocol
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    environment:
+      CLICKHOUSE_DB: airops
+      CLICKHOUSE_USER: airops
+      CLICKHOUSE_PASSWORD: airops
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      # 127.0.0.1, NOT localhost. ClickHouse listens on 0.0.0.0:8123 (IPv4 only),
+      # but `localhost` inside the container resolves to ::1 first, so the probe
+      # got "connection refused" and the container sat marked unhealthy for 27
+      # hours while serving every query correctly. A healthcheck that cannot
+      # pass is worse than none: it teaches you to ignore container health.
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  clickhouse_data:
