@@ -62,6 +62,12 @@ disallow_untyped_defs = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+# scripts/ is operational tooling invoked from bash, deliberately NOT part of the
+# installed package -- but verify_archive is the gate that decides whether a
+# downloaded archive exists at all, so it is tested like anything else. Making the
+# repo root importable relative to rootdir is what lets the tests reach it without
+# packaging a shell helper. Resolved against rootdir, so it holds whatever the cwd.
+pythonpath = ["."]
 markers = [
     "integration: requires ClickHouse running (docker compose up -d clickhouse)",
     "corpus: requires downloaded OpenSky corpus files",
