@@ -5,7 +5,7 @@ description = "Open-data aviation operations reconstruction from ADS-B and weath
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.8",          # contract definition + boundary validation (NOT per-row bulk)
-    "pyarrow>=17.0",          # canonical bulk representation
+    "pyarrow>=25.0.1",          # canonical bulk representation
     "polars>=1.44.1",            # vectorised parse/filter/transform over Arrow
     "clickhouse-connect>=0.8", # ClickHouse client with Arrow insert support
     "httpx>=0.28.1",            # reference/OPDI downloads
