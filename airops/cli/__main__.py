@@ -1,0 +1,236 @@
+"""AirOps command line.
+
+There is no orchestrator in V1 (ADR-020). Each pipeline stage is an explicit,
+partition-scoped command that writes a `run_ledger` row. Idempotency comes from
+deterministic partition replacement plus deterministic deduplication -- not from
+a scheduler.
+
+Day 1: migrate, ingest, opdi-census, query.
+Day 2: reconstruct, inspect-leg.
+Day 3: detect-events, inspect-touchdown, validate-day3.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+import tomllib
+from datetime import date, datetime, timedelta
+from datetime import time as dtime
+from pathlib import Path
+
+import polars as pl
+import pyarrow as pa
+
+from airops.adapters.opensky_sample import OpenSkySampleAdapter
+from airops.cli import day2, day3
+from airops.contracts.adapter import BoundingBox
+from airops.contracts.arrow_schema import CANONICAL_SCHEMA, QUARANTINE_SCHEMA
+from airops.storage import clickhouse as ch
+
+METHOD_VERSION = "ingest-v1"
+
+
+def load_bbox(config_path: Path = Path("config/airports.toml")) -> BoundingBox:
+    cfg = tomllib.loads(config_path.read_text())["bbox"]
+    return BoundingBox(cfg["lat_min"], cfg["lat_max"], cfg["lon_min"], cfg["lon_max"])
+
+
+# ---------------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------------
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    client = ch.connect(database="default")
+    applied = ch.apply_migrations(client)
+    print(f"applied migrations: {applied}")
+    return 0
+
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    day = date.fromisoformat(args.day)
+    bbox = load_bbox()
+    adapter = OpenSkySampleAdapter()
+
+    files = adapter.local_files(day)
+    if not files:
+        print(
+            f"no local archives for {day}. Fetch first: scripts/fetch_day.sh {day}", file=sys.stderr
+        )
+        return 1
+    print(f"{day}: {len(files)} archive file(s)")
+
+    client = ch.connect()
+    partition = day.strftime("%Y%m%d")
+
+    with ch.RunLedger(client, "ingest", args.day, METHOD_VERSION) as ledger:
+        t0 = time.time()
+        canon_frames: list[pl.DataFrame] = []
+        quar_frames: list[pl.DataFrame] = []
+        rows_in = rows_filtered = rows_quarantined = 0
+
+        for path in files:
+            for canon_b, quar_b, st in adapter.parse(path, bbox):
+                rows_in += st.rows_in
+                rows_filtered += st.rows_filtered_bbox
+                rows_quarantined += st.rows_quarantined
+                if canon_b.num_rows:
+                    canon_frames.append(pl.from_arrow(pa.Table.from_batches([canon_b])))  # type: ignore[arg-type]
+                if quar_b.num_rows:
+                    quar_frames.append(pl.from_arrow(pa.Table.from_batches([quar_b])))  # type: ignore[arg-type]
+            print(
+                f"  parsed {path.name}: in={rows_in:,} bbox_kept={sum(f.height for f in canon_frames):,}"
+            )
+
+        if not canon_frames:
+            print("no rows in bbox; nothing to insert")
+            ledger.finish(rows_in, 0, rows_quarantined, rows_filtered, "no bbox rows")
+            return 0
+
+        df = pl.concat(canon_frames)
+        pre_dedup = df.height
+
+        # Restrict to the partition being written. OpenSky carries positions
+        # forward for up to 300 s, so a file for day D can contain an event_time
+        # from late on D-1. Those rows belong to another partition; writing them
+        # here would make `--day D` non-idempotent (it would touch D-1's
+        # partition, which a re-run of D-1 would then drop). We exclude and COUNT
+        # them so the loss is visible rather than silent.
+        lo = datetime.combine(day, dtime.min)
+        hi = datetime.combine(day + timedelta(days=1), dtime.min)
+        in_day = (df["event_time"].dt.replace_time_zone(None) >= lo) & (
+            df["event_time"].dt.replace_time_zone(None) < hi
+        )
+        rows_out_of_partition = int((~in_day).sum())
+        df = df.filter(in_day)
+
+        # Deduplicate on the canonical identity of an observation. The archive
+        # repeats a position across snapshot buckets until a newer one arrives
+        # (16.6% of bbox rows in the measured hour), so this is not optional.
+        df = df.unique(subset=["icao24", "event_time"], keep="first", maintain_order=True)
+        rows_dedup = pre_dedup - rows_out_of_partition - df.height
+
+        # Idempotency: replace whole partitions rather than upserting rows.
+        # BOTH tables must be dropped -- an early version dropped only
+        # obs_state_vector, so re-running doubled the quarantine table while the
+        # observation count looked correct. Partial idempotency is worse than
+        # none, because it hides the defect behind a number that checks out.
+        ch.drop_partition(client, "obs_state_vector", partition)
+        ch.drop_partition(client, "quarantine_observation", day.isoformat())
+        inserted = ch.insert_arrow(client, "obs_state_vector", df.to_arrow().cast(CANONICAL_SCHEMA))
+
+        q_inserted = 0
+        if quar_frames and not args.skip_quarantine:
+            qdf = pl.concat(quar_frames)
+            q_inserted = ch.insert_arrow(
+                client, "quarantine_observation", qdf.to_arrow().cast(QUARANTINE_SCHEMA)
+            )
+
+        elapsed = time.time() - t0
+        ledger.finish(
+            rows_in,
+            inserted,
+            rows_quarantined,
+            rows_filtered,
+            f"dedup_removed={rows_dedup} out_of_partition={rows_out_of_partition}",
+        )
+
+    print(
+        f"\n{day}  elapsed={elapsed:.1f}s\n"
+        f"  rows_in            {rows_in:,}\n"
+        f"  bbox_filtered      {rows_filtered:,}\n"
+        f"  quarantined        {rows_quarantined:,}  (inserted {q_inserted:,})\n"
+        f"  dedup_removed      {rows_dedup:,}\n"
+        f"  out_of_partition   {rows_out_of_partition:,}\n"
+        f"  INSERTED           {inserted:,}"
+    )
+    return 0
+
+
+def cmd_opdi_census(args: argparse.Namespace) -> int:
+    """Measure the eligible OPDI validation population for a day (Day-1 gate)."""
+    from airops.validation.opdi_census import census, load_config
+
+    day = date.fromisoformat(args.day)
+    airports, pos = load_config()
+    client = ch.connect()
+    observed = {
+        r[0] for r in client.query("SELECT DISTINCT icao24 FROM obs_state_vector").result_rows
+    }
+
+    table, type_totals = census(
+        day,
+        Path(args.flight_list),
+        Path(args.flight_events),
+        airports,
+        pos,
+        observed_icao24=observed,
+    )
+    with pl.Config(tbl_cols=-1, tbl_width_chars=200):
+        print(table)
+    print()
+    print(
+        f"TOTAL eligible touchdowns: {table['eligible_touchdowns'].sum():,} "
+        f"of {table['opdi_arrivals'].sum():,} arrivals"
+    )
+    print(f"icao24 in ingested corpus: {len(observed):,}")
+    print("\nOPDI event types present for these flights (top 12):")
+    for name, n in sorted(type_totals.items(), key=lambda kv: -kv[1])[:12]:
+        print(f"  {name:28s} {n:>8,}")
+    if args.out:
+        table.write_csv(args.out)
+        print(f"written {args.out}")
+    return 0
+
+
+def cmd_query(args: argparse.Namespace) -> int:
+    client = ch.connect()
+    res = client.query(args.sql)
+    cols = res.column_names
+    print(" | ".join(cols))
+    print("-" * (sum(len(c) for c in cols) + 3 * len(cols)))
+    for row in res.result_rows[: args.limit]:
+        print(" | ".join(str(v) for v in row))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="airops", description=__doc__)
+    sub = p.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("migrate", help="apply ClickHouse migrations").set_defaults(func=cmd_migrate)
+
+    pi = sub.add_parser("ingest", help="archive -> canonical -> ClickHouse (idempotent)")
+    pi.add_argument("--source", default="opensky-sample", choices=["opensky-sample"])
+    pi.add_argument("--day", required=True, help="YYYY-MM-DD")
+    pi.add_argument("--skip-quarantine", action="store_true", help="do not write quarantine rows")
+    pi.set_defaults(func=cmd_ingest)
+
+    pc = sub.add_parser("opdi-census", help="measure the eligible OPDI validation population")
+    pc.add_argument("--day", required=True)
+    pc.add_argument("--flight-list", default="data/raw/opdi/flight_list_202206.parquet")
+    pc.add_argument(
+        "--flight-events", default="data/raw/opdi/flight_events_20220620_20220630.parquet"
+    )
+    pc.add_argument("--out", default="docs/measurements/opdi_census.csv")
+    pc.set_defaults(func=cmd_opdi_census)
+
+    day2.register(sub)
+    day3.register(sub)
+
+    pq = sub.add_parser("query", help="run a SQL query")
+    pq.add_argument("sql")
+    pq.add_argument("--limit", type=int, default=50)
+    pq.set_defaults(func=cmd_query)
+
+    args = p.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
