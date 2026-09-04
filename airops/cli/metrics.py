@@ -17,6 +17,37 @@ from airops.reference.runways import configured_airports
 from airops.storage import clickhouse as ch
 
 
+def cmd_fetch_metar(args: argparse.Namespace) -> int:
+    """Cache historical METAR for the anchor airports, one UTC day at a time."""
+    from airops.adapters import iem_metar as W
+
+    day = date.fromisoformat(args.day)
+    airports = configured_airports()
+    for station in airports:
+        stats = W.fetch_day(station, day)
+        origin = "cached" if stats.from_cache else "fetched"
+        print(f"  {station}  {stats.reports:3d} reports  ({origin})")
+
+    obs = W.load_observations(airports, day)
+    decoded = W.to_frame(obs)
+    print("")
+    print(f"decoded {decoded.height} reports for {day}")
+    if decoded.height:
+        print(
+            decoded.select("station", "qnh_hpa", "wind_speed_kt", "visibility_m", "ceiling_ft")
+            .group_by("station")
+            .agg(
+                pl.len().alias("n"),
+                pl.col("qnh_hpa").min().alias("qnh_min"),
+                pl.col("qnh_hpa").max().alias("qnh_max"),
+                pl.col("visibility_m").min().alias("vis_min_m"),
+                pl.col("ceiling_ft").min().alias("ceil_min_ft"),
+            )
+            .sort("station")
+        )
+    return 0
+
+
 def cmd_extract_traffic(args: argparse.Namespace) -> int:
     """Cache the anchor airports out of EUROCONTROL's published workbook."""
     from airops.validation import tier_b1 as V
@@ -81,6 +112,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--out", default=str(Path("data/raw/eurocontrol/airport_traffic_anchors.parquet"))
     )
     pe.set_defaults(func=cmd_extract_traffic)
+
+    pm = sub.add_parser("fetch-metar", help="cache historical METAR for the anchor airports")
+    pm.add_argument("--day", required=True, help="YYYY-MM-DD")
+    pm.set_defaults(func=cmd_fetch_metar)
 
     pv = sub.add_parser("validate-tier-b1", help="Tier B1: arrival counts vs EUROCONTROL")
     pv.add_argument("--day", required=True, help="YYYY-MM-DD")

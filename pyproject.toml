@@ -15,6 +15,7 @@ dependencies = [
     "clickhouse-connect>=1.7,<2",    # ClickHouse client with Arrow insert support
     "httpx>=0.28.1,<1",              # reference/OPDI downloads
     "openpyxl>=3.1,<4",              # EUROCONTROL publishes ground truth as xlsx only
+    "truststore>=0.10,<1",           # verify TLS against the OS store, not a bundled CA list
 ]
 
 [project.optional-dependencies]
