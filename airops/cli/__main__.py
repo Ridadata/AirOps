@@ -24,7 +24,7 @@ import polars as pl
 import pyarrow as pa
 
 from airops.adapters.opensky_sample import OpenSkySampleAdapter
-from airops.cli import day2, day3
+from airops.cli import day2, day3, metrics
 from airops.contracts.adapter import BoundingBox
 from airops.contracts.arrow_schema import CANONICAL_SCHEMA, QUARANTINE_SCHEMA
 from airops.storage import clickhouse as ch
@@ -231,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
 
     day2.register(sub)
     day3.register(sub)
+    metrics.register(sub)
 
     pq = sub.add_parser("query", help="run a SQL query")
     pq.add_argument("sql")
