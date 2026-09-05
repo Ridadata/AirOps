@@ -63,7 +63,6 @@ def cmd_ingest(args: argparse.Namespace) -> int:
     print(f"{day}: {len(files)} archive file(s)")
 
     client = ch.connect()
-    partition = day.strftime("%Y%m%d")
 
     with ch.RunLedger(client, "ingest", args.day, METHOD_VERSION) as ledger:
         t0 = time.time()
@@ -117,8 +116,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         # obs_state_vector, so re-running doubled the quarantine table while the
         # observation count looked correct. Partial idempotency is worse than
         # none, because it hides the defect behind a number that checks out.
-        ch.drop_partition(client, "obs_state_vector", partition)
-        ch.drop_partition(client, "quarantine_observation", day.isoformat())
+        ch.drop_day_partition(client, "obs_state_vector", day)
+        ch.drop_day_partition(client, "quarantine_observation", day)
         inserted = ch.insert_arrow(client, "obs_state_vector", df.to_arrow().cast(CANONICAL_SCHEMA))
 
         q_inserted = 0

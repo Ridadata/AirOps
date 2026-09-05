@@ -1,0 +1,20 @@
+# Local only. The defaults deliberately match docker-compose.yml, which already
+# commits these values: they are a local dev credential for a container bound to
+# this machine, not a secret. Anything real comes from the environment, and the
+# same variable names work here and for the Python client, so there is one place
+# to change a host or a password rather than two that can disagree.
+airops:
+  target: local
+  outputs:
+    local:
+      type: clickhouse
+      # 127.0.0.1, NOT localhost -- ClickHouse listens IPv4-only on 0.0.0.0:8123
+      # and `localhost` resolves to ::1 first, which is refused. The same trap
+      # kept the container healthcheck red for 27 hours.
+      host: "{{ env_var('CLICKHOUSE_HOST', '127.0.0.1') }}"
+      port: 8123
+      user: "{{ env_var('CLICKHOUSE_USER', 'airops') }}"
+      password: "{{ env_var('CLICKHOUSE_PASSWORD', 'airops') }}"
+      schema: airops
+      secure: False
+      threads: 4

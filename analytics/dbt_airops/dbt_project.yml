@@ -1,0 +1,37 @@
+# dbt is used for MARTS ONLY, and deliberately not for everything.
+#
+# Ingestion, reconstruction and event inference stay in Python: they are
+# iterative geometry over per-leg observations, which SQL expresses badly and
+# which needs to be unit-testable in milliseconds without a database running.
+# Interval aggregation and joins over stored facts are the opposite -- that is
+# what SQL is for, and expressing it here buys real schema tests and a lineage
+# graph rather than another hand-rolled query in a CLI command.
+name: dbt_airops
+version: "1.0.0"
+config-version: 2
+profile: airops
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+
+models:
+  dbt_airops:
+    staging:
+      +materialized: view      # thin renames; a table here would be a copy
+    marts:
+      +materialized: table
+      +order_by: "(airport_icao, interval_start)"
+
+seeds:
+  dbt_airops:
+    +quote_columns: false
+
+vars:
+  # A METAR older than this tells you nothing about the interval it is joined to.
+  # Six hours is far beyond any real reporting gap (reports are half-hourly, with
+  # SPECI in between), so exceeding it means no usable observation exists.
+  #
+  # This bound is load-bearing, not cosmetic. The corpus is MONDAYS ONLY, so the
+  # ASOF join will happily reach back SIX DAYS to the previous corpus Monday --
+  # every value real, every join valid, and the weather from a different week.
+  max_metar_age_s: 21600

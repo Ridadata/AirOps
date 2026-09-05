@@ -51,6 +51,18 @@ fmt:        ## format
 
 check: lint test  ## everything CI runs
 
+dbt-venv:   ## create the isolated dbt environment (once)
+	# dbt lives in its OWN virtualenv, deliberately. It is a CLI, not a library
+	# this project imports, and installing it alongside the application pinned
+	# pathspec back to 0.12 and broke mypy outright. Two tools, two dependency
+	# trees, no shared blast radius.
+	python -m venv .venv-dbt
+	.venv-dbt/Scripts/python -m pip install -q --upgrade pip
+	.venv-dbt/Scripts/python -m pip install -q "dbt-clickhouse==1.10.2"
+
+dbt:        ## build the marts and run their data tests (needs ClickHouse up)
+	cd analytics/dbt_airops && DBT_PROFILES_DIR=$$(pwd) ../../.venv-dbt/Scripts/dbt build
+
 bench:      ## pydantic vs columnar benchmark
 	$(PY) -m benchmarks.pydantic_vs_arrow
 

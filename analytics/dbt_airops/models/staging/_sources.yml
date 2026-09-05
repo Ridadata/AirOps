@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: airops
+    schema: airops
+    description: >
+      Tables written by the Python pipeline. dbt reads these and never writes
+      them: inference belongs upstream, where it can be unit-tested without a
+      database.
+    tables:
+      - name: flight_event
+      - name: arrival_asma
+      - name: weather_observation

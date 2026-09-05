@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -77,8 +77,50 @@ def insert_arrow(client: Client, table: str, batch: pa.RecordBatch | pa.Table) -
 
 def drop_partition(client: Client, table: str, partition: str) -> None:
     """Drop one partition. This is how a re-run becomes idempotent: the whole
-    day is removed and rewritten, rather than attempting row-level upserts."""
+    day is removed and rewritten, rather than attempting row-level upserts.
+
+    Prefer `drop_day_partition`, which cannot be handed the wrong key format.
+    """
     client.command(f"ALTER TABLE {table} DROP PARTITION {partition!r}")
+
+
+# How each table's PARTITION BY expression renders ONE DAY as a partition key.
+#
+# This mapping exists because it went wrong. Every `--day` command drops the
+# partition it is about to rewrite, so the partition granularity must equal the
+# command granularity. `weather_observation` was partitioned by MONTH while its
+# loader dropped per day, and loading a second day of the same month silently
+# destroyed the first -- with no error, because dropping a partition that
+# contains more than you meant is a perfectly valid operation.
+#
+# Six call sites each restated the format independently, which is what made the
+# mismatch possible. There is now one place to be right, and a test asserts it
+# agrees with what the migrations actually declare.
+DAY_PARTITION_FORMAT: dict[str, str] = {
+    "obs_state_vector": "%Y%m%d",  # toYYYYMMDD(event_time)
+    "quarantine_observation": "%Y-%m-%d",  # partitioned by a Date column
+    "flight_leg": "%Y%m%d",  # toYYYYMMDD(first_seen)
+    "flight_event": "%Y%m%d",  # toYYYYMMDD(event_time)
+    "arrival_asma": "%Y%m%d",  # toYYYYMMDD(touchdown_time)
+    "weather_observation": "%Y%m%d",  # toYYYYMMDD(observed_at)
+}
+
+
+def drop_day_partition(client: Client, table: str, day: date) -> None:
+    """Drop exactly the partition holding one day of `table`.
+
+    Raises for an unknown table rather than guessing a format: a wrong key
+    either fails loudly (good) or drops more than intended (silent data loss),
+    and the second is what actually happened.
+    """
+    try:
+        fmt = DAY_PARTITION_FORMAT[table]
+    except KeyError:
+        raise KeyError(
+            f"no partition-key format registered for {table!r}. Add it to "
+            "DAY_PARTITION_FORMAT alongside the table's PARTITION BY expression."
+        ) from None
+    drop_partition(client, table, day.strftime(fmt))
 
 
 # ---------------------------------------------------------------------------

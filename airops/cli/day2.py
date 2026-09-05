@@ -48,7 +48,7 @@ def cmd_reconstruct(args: argparse.Namespace) -> int:
         processed_at = datetime.now(UTC).replace(microsecond=0, tzinfo=None)
         storage = R.to_storage_frame(legs, processed_at)
 
-        ch.drop_partition(client, "flight_leg", day.strftime("%Y%m%d"))
+        ch.drop_day_partition(client, "flight_leg", day)
         inserted = ch.insert_arrow(client, "flight_leg", storage.to_arrow())
         elapsed = time.time() - t0
 

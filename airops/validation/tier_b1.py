@@ -157,7 +157,7 @@ def _median(df: pl.DataFrame, column: str) -> float:
     """Polars' median is typed as any scalar it could return; narrow it here so
     the call site stays readable and an empty frame yields 0.0 rather than None."""
     value = df[column].median() if df.height else None
-    return round(float(value), 4) if isinstance(value, (int, float)) else 0.0
+    return round(float(value), 4) if isinstance(value, int | float) else 0.0
 
 
 def gate(ratios: pl.DataFrame) -> dict[str, Any]:

@@ -179,4 +179,4 @@ def to_frame(responses: list[PressureResponse]) -> pl.DataFrame:
 
 def _scalar(frame: pl.DataFrame) -> float:
     value = frame.item()
-    return float(value) if isinstance(value, (int, float)) else float("nan")
+    return float(value) if isinstance(value, int | float) else float("nan")

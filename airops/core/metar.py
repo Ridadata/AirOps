@@ -48,6 +48,8 @@ _WX = re.compile(
 # where an aircraft has a clear view of the runway.
 _CEILING_COVERS = ("BKN", "OVC", "VV")
 
+METHOD_VERSION = "metar-v1"
+
 INHG_TO_HPA = 33.8639
 CAVOK_VISIBILITY_M = 10_000
 

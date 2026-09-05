@@ -9,13 +9,82 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import polars as pl
 
+from airops.core.metar import METHOD_VERSION as METAR_METHOD_VERSION
 from airops.reference.runways import configured_airports
 from airops.storage import clickhouse as ch
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def cmd_load_metar(args: argparse.Namespace) -> int:
+    """Decoded METAR -> ClickHouse, idempotent per day.
+
+    Storage, not decoding: the parser is `airops.core.metar` and is shared with
+    the live path.
+    """
+    from airops.adapters import iem_metar as W
+    from airops.core.metar import __name__ as _metar_module  # noqa: F401
+
+    day = date.fromisoformat(args.day)
+    airports = configured_airports()
+    client = ch.connect()
+
+    observations = W.load_observations(airports, day)
+    if not observations:
+        print(f"no cached METAR for {day}; run `fetch-metar --day {day}` first", file=sys.stderr)
+        return 1
+
+    frame = W.to_frame(observations).with_columns(
+        pl.col("observed_at").dt.replace_time_zone(None).cast(pl.Datetime("ms")),
+        pl.col("wind_dir_deg").cast(pl.UInt16),
+        pl.col("wind_speed_kt").cast(pl.UInt8),
+        pl.col("wind_gust_kt").cast(pl.UInt8),
+        pl.col("visibility_m").cast(pl.UInt32),
+        pl.col("ceiling_ft").cast(pl.UInt32),
+        pl.col("qnh_hpa").cast(pl.Float32),
+        pl.lit(METAR_METHOD_VERSION).alias("method_version"),
+        pl.lit(_utc_now()).cast(pl.Datetime("ms")).alias("ingested_at"),
+    )
+    frame = frame.with_columns(
+        pl.Series("raw", [o.raw for o in observations], dtype=pl.Utf8)
+    ).select(
+        "station",
+        "observed_at",
+        "qnh_hpa",
+        "wind_dir_deg",
+        "wind_speed_kt",
+        "wind_gust_kt",
+        "visibility_m",
+        "ceiling_ft",
+        "is_cavok",
+        "significant_wx",
+        "raw",
+        "method_version",
+        "ingested_at",
+    )
+
+    ch.drop_day_partition(client, "weather_observation", day)
+    inserted = ch.insert_arrow(client, "weather_observation", frame.to_arrow())
+    print(f"{day}: {inserted:,} reports loaded for {', '.join(airports)}")
+    print(
+        frame.group_by("station")
+        .agg(
+            pl.len().alias("n"),
+            pl.col("qnh_hpa").min().alias("qnh_min"),
+            pl.col("qnh_hpa").max().alias("qnh_max"),
+            pl.col("visibility_m").min().alias("vis_min_m"),
+            pl.col("ceiling_ft").min().alias("ceil_min_ft"),
+        )
+        .sort("station")
+    )
+    return 0
 
 
 def cmd_compute_asma(args: argparse.Namespace) -> int:
@@ -49,7 +118,7 @@ def cmd_compute_asma(args: argparse.Namespace) -> int:
 
     for day in days:
         part = applied.filter(pl.col("touchdown_time").dt.date().cast(pl.Utf8) == day)
-        ch.drop_partition(client, "arrival_asma", day.replace("-", ""))
+        ch.drop_day_partition(client, "arrival_asma", date.fromisoformat(day))
         frame = A.to_storage_frame(part, now)
         if not frame.is_empty():
             ch.insert_arrow(client, "arrival_asma", frame.to_arrow())
@@ -247,6 +316,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--out", default=str(Path("data/raw/eurocontrol/airport_traffic_anchors.parquet"))
     )
     pe.set_defaults(func=cmd_extract_traffic)
+
+    pl_ = sub.add_parser("load-metar", help="decoded METAR -> ClickHouse (idempotent)")
+    pl_.add_argument("--day", required=True, help="YYYY-MM-DD")
+    pl_.set_defaults(func=cmd_load_metar)
 
     pa = sub.add_parser("compute-asma", help="transits, reference corpus, additional ASMA time")
     pa.add_argument("--days", required=True, help="comma-separated YYYY-MM-DD")

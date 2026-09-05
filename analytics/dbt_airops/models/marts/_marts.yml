@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: airport_interval_15m
+    description: >
+      Arrival activity per airport per 15 minutes, with the operating weather
+      that preceded it. One row per airport-interval in which at least one
+      landing was detected.
+    columns:
+      - name: airport_icao
+        description: ICAO code of the arrival airport.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["EHAM", "EBBR", "EDDL", "EDDK"]
+          - relationships:
+              to: ref('airports')
+              field: airport_icao
+      - name: interval_start
+        description: UTC start of the 15-minute interval.
+        tests: [not_null]
+      - name: arrivals_landed
+        description: Detected touchdowns in the interval.
+        tests: [not_null]
+      - name: n_asma_samples
+        description: Landings in the interval that produced a usable ASMA transit.
+        tests: [not_null]
+      - name: asma_coverage
+        description: n_asma_samples / arrivals_landed. A coverage figure, not a quality one.
+        tests: [not_null]
+      - name: metar_age_s
+        description: >
+          Age of the joined METAR at the interval start. Never negative: the
+          join is ASOF at-or-before, so a report from the future cannot explain
+          traffic that preceded it.
+
+
+  - name: airports
+    description: Anchor airports. Seeded, because four rows do not need a loader.
+    columns:
+      - name: airport_icao
+        tests: [not_null, unique]

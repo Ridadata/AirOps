@@ -73,7 +73,7 @@ def cmd_detect_events(args: argparse.Namespace) -> int:
         evs, asma, st = E.detect_for_day(obs, legs, runways, positions, TouchdownConfig())
         frame = E.to_storage_frame(evs, E.utc_now(), asma)
 
-        ch.drop_partition(client, "flight_event", day.strftime("%Y%m%d"))
+        ch.drop_day_partition(client, "flight_event", day)
         inserted = (
             ch.insert_arrow(client, "flight_event", frame.to_arrow()) if not frame.is_empty() else 0
         )
