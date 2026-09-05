@@ -5,6 +5,7 @@
 
 ```bash
 python -m airops.cli fetch-metar --day 2022-06-27
+python -m airops.cli validate-ground-reference --day 2022-06-27
 ```
 
 ---
@@ -37,14 +38,25 @@ number was not fitted to anything — it is the barometric scale height near sea
 
 ## 3. Result
 
+**A correction to the first version of this page.** It reported a correlation of +0.985 beside a slope of
+−7.76 m/hPa for what looked like the same pair of variables, which cannot both be true. The numbers were
+each right and the *table* was wrong: the correlation had been computed against the **prediction**, itself a
+decreasing function of QNH, while the slope was computed against **QNH** directly. Two different
+x-variables in adjacent columns. Both are now shown, each labelled with what it is against, and the
+identity linking them is asserted in code (`assert_sign_consistency`) rather than trusted to a reader.
+
 Hourly median ground reference against hourly median QNH, same airport, same hour:
 
-| airport | hours | correlation | measured slope | physics | error |
-|---|---|---|---|---|---|
-| EHAM | 23 | **+0.985** | −7.76 m/hPa | −8.23 | 5.7 % |
-| EDDL | 19 | **+0.975** | −7.78 m/hPa | −8.23 | 5.5 % |
-| EBBR | 24 | **+0.941** | −7.78 m/hPa | −8.23 | 5.5 % |
-| EDDK | 18 | **+0.924** | −8.55 m/hPa | −8.23 | 3.9 % |
+| airport | hours | corr vs **QNH** | corr vs **prediction** | slope | physics | error |
+|---|---|---|---|---|---|---|
+| EHAM | 23 | **−0.985** | +0.985 | −7.76 m/hPa | −8.23 | 5.7 % |
+| EDDL | 19 | **−0.975** | +0.975 | −7.78 m/hPa | −8.23 | 5.5 % |
+| EBBR | 24 | **−0.941** | +0.941 | −7.78 m/hPa | −8.23 | 5.4 % |
+| EDDK | 18 | **−0.924** | +0.924 | −8.55 m/hPa | −8.23 | 3.9 % |
+
+The two correlation columns are the same fact seen through a sign flip, and always sum to zero exactly.
+The physically meaningful statement is the **negative** one: *higher pressure, lower reported altitude for
+a fixed surface* — which is also the sign of the slope.
 
 **A quantity derived entirely from ADS-B altitude reports, with no weather input of any kind, recovers the
 barometric pressure relationship to within 6 %.**
@@ -54,13 +66,18 @@ physical constant. That is not something a broken estimator does by chance.
 
 ## 4. Why the pooled figure is worse, and why it is the wrong number
 
-Pooling all 84 airport-hours gives correlation +0.384 and slope −5.95 — visibly degraded. This is expected
-and is not a weakness in the result.
+Pooling all 84 airport-hours gives a slope of −5.95 and a correlation against the prediction of +0.384 —
+visibly degraded. This is expected and is not a weakness in the result.
 
 The relationship has an **airport-specific intercept**: the aerodrome's own elevation, which ranges from
-−3.35 m at EHAM to +92 m at EDDK. Pooling four different intercepts into one regression forces a single
-line through four parallel ones and blurs the slope. The per-airport figures are the correct analysis;
-the pooled one is reported here only so that nobody finds it later and reads it as a contradiction.
+−3.35 m at EHAM to +92 m at EDDK. Pooling four different intercepts forces a single line through four
+parallel ones. Two separate tests pin the mechanism: at a shared pressure range, pooling leaves the slope
+intact but collapses the correlation, because the scatter becomes "which airport is this"; where the
+pressure ranges also differ, the fitted line is dragged across the gap between intercepts and the gradient
+itself goes wrong.
+
+The per-airport figures are the correct analysis. The pooled one is recorded here only so nobody finds it
+later and reads it as a contradiction.
 
 ## 5. What this does and does not establish
 
@@ -79,3 +96,7 @@ at four airports independently. The self-calibration is doing what it claims.
   Candidates include the half-hourly METAR resolution against continuously varying pressure, the
   difference between the reference point and the runway, and the ~25 m quantisation of reported barometric
   altitude. Untested.
+- **The sign error above was a reporting defect, not a computational one**, but it was published and had to
+  be caught by a reader. The regression tests in `test_ground_reference.py` now assert the sign of the
+  slope, the sign of each correlation, and the identity between them, so the same class of mistake fails
+  the build rather than reaching a report.
