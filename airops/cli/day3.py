@@ -11,10 +11,15 @@ from typing import Any
 
 import polars as pl
 
+from airops.core.asma import detect_asma_entry, transit_for
 from airops.core.events import TouchdownConfig, detect_touchdown
 from airops.pipelines import events as E
 from airops.pipelines import reconstruct as R
-from airops.reference.runways import configured_airports, load_runways
+from airops.reference.runways import (
+    configured_airports,
+    load_airport_positions,
+    load_runways,
+)
 from airops.storage import clickhouse as ch
 
 OBS_SELECT = [*R.OBS_COLUMNS, "on_ground_stable"]
@@ -50,7 +55,12 @@ def cmd_detect_events(args: argparse.Namespace) -> int:
     """Legs -> touchdown events with runway assignment. Idempotent."""
     day = date.fromisoformat(args.day)
     client = ch.connect()
-    runways = load_runways(configured_airports())
+    airports = configured_airports()
+    runways = load_runways(airports)
+    # The ring is centred on the aerodrome reference point, which is where the
+    # published metric defines it -- unlike airport ASSOCIATION, which uses
+    # runway geometry (ADR-027).
+    positions = load_airport_positions(airports)
 
     with ch.RunLedger(client, "detect-events", args.day, E.METHOD_VERSION) as ledger:
         t0 = time.time()
@@ -60,11 +70,13 @@ def cmd_detect_events(args: argparse.Namespace) -> int:
             ledger.finish(0, 0, 0, 0, "no legs")
             return 1
 
-        evs, st = E.detect_for_day(obs, legs, runways, TouchdownConfig())
-        frame = E.to_storage_frame(evs, E.utc_now())
+        evs, asma, st = E.detect_for_day(obs, legs, runways, positions, TouchdownConfig())
+        frame = E.to_storage_frame(evs, E.utc_now(), asma)
 
         ch.drop_partition(client, "flight_event", day.strftime("%Y%m%d"))
-        inserted = ch.insert_arrow(client, "flight_event", frame.to_arrow()) if evs else 0
+        inserted = (
+            ch.insert_arrow(client, "flight_event", frame.to_arrow()) if not frame.is_empty() else 0
+        )
         elapsed = time.time() - t0
 
         ledger.finish(
@@ -73,7 +85,8 @@ def cmd_detect_events(args: argparse.Namespace) -> int:
             0,
             st.legs_no_touchdown,
             f"methods={st.by_method} airports={st.by_airport} "
-            f"rwy_assigned={st.runway_assigned} rwy_abstained={st.runway_abstained}",
+            f"rwy_assigned={st.runway_assigned} rwy_abstained={st.runway_abstained} "
+            f"asma_entries={st.asma_detected} asma_reasons={st.asma_by_reason}",
         )
 
     print("")
@@ -84,6 +97,11 @@ def cmd_detect_events(args: argparse.Namespace) -> int:
     print(f"  by method           {st.by_method}")
     print(f"  by airport          {st.by_airport}")
     print(f"  runway assigned     {st.runway_assigned:,}   abstained {st.runway_abstained:,}")
+    print("")
+    print(f"  ASMA ENTRIES        {st.asma_detected:,}")
+    print(f"  by outcome          {st.asma_by_reason}")
+    print(f"  wide bracket        {st.asma_wide_bracket:,}  (crossing fell inside a sampling gap)")
+    print(f"  re-entered the ring {st.asma_re_entered:,}  (left and came back before landing)")
     return 0
 
 
@@ -161,6 +179,41 @@ def cmd_inspect_touchdown(args: argparse.Namespace) -> int:
     print("  TRACE")
     for t in ev.trace:
         print(f"    . {t}")
+    print("")
+
+    # ASMA entry, explained by the SAME detector the pipeline runs -- not a
+    # reimplementation. An inspector that recomputes the answer its own way
+    # explains a system that does not exist.
+    positions = load_airport_positions(configured_airports())
+    position = positions.get(ev.airport_icao)
+    if position is None:
+        print("  ASMA ENTRY: no reference point for this airport")
+    else:
+        entry, reason = detect_asma_entry(
+            str(row["leg_id"]), obs, ev.airport_icao, position[0], position[1], ev.event_time
+        )
+        if entry is None:
+            print(f"  ASMA ENTRY: none produced   reason={reason}")
+            print("  (usually coverage that begins inside the 40 NM ring, which")
+            print("   is an abstention rather than a failure)")
+        else:
+            transit = transit_for(entry, ev.event_time, str(row["leg_id"]), ev.airport_icao)
+            print(f"  ASMA ENTRY  {entry.event_time}   +/- {entry.time_uncertainty_s:.1f}s")
+            print(f"    position      {entry.latitude:.6f}, {entry.longitude:.6f}")
+            print(
+                f"    bearing       {entry.entry_bearing_deg:.1f} deg -> sector {entry.entry_sector}"
+            )
+            print(f"    bracket gap   {entry.bracket_gap_s:.1f} s")
+            print(f"    confidence    {entry.confidence:.3f}")
+            print(f"    crossings     {entry.n_inbound_crossings} inbound", end="")
+            print(f"   (first at {entry.first_entry_time})" if entry.re_entered else "")
+            print("")
+            print("    TRACE")
+            for t in entry.trace:
+                print(f"      . {t}")
+            print("")
+            shown = f"{transit.transit_s:.1f} s" if transit.transit_s is not None else "-"
+            print(f"    TRANSIT       {shown}   status={transit.status}")
     print("")
     print("  OBSERVATIONS AROUND TOUCHDOWN")
     near = clean.filter(

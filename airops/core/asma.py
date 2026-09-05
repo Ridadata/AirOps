@@ -78,6 +78,15 @@ class AsmaEntry:
     time_uncertainty_s: float
     confidence: float
 
+    # The spacing of the two samples the ring was found between. Promoted out of
+    # the trace string and onto the event because it is the ONLY thing that
+    # distinguishes a crossing observed at 10 s resolution from one interpolated
+    # across a two-minute hole where the aircraft was not seen at all. Both are
+    # emitted -- dropping the second would bias the population toward
+    # well-covered aircraft -- so the consumer needs it as a queryable number,
+    # not as prose a human might read.
+    bracket_gap_s: float
+
     # Kept so the methodology choice below is measurable rather than asserted.
     n_inbound_crossings: int
     first_entry_time: datetime
@@ -92,6 +101,15 @@ class AsmaEntry:
     @property
     def re_entered(self) -> bool:
         return self.n_inbound_crossings > 1
+
+    def bracket_is_wide(self, cfg: AsmaConfig | None = None) -> bool:
+        """True when the ring was crossed inside an unsampled gap.
+
+        Such an entry is a straight line drawn through a hole in the data. It is
+        still reported, but transit times built on it are excluded and counted
+        rather than published as if they were observed.
+        """
+        return self.bracket_gap_s > (cfg or AsmaConfig()).max_bracket_gap_s
 
 
 def entry_sector(bearing_from_airport_deg: float) -> int:
@@ -235,9 +253,85 @@ def detect_asma_entry(
             entry_sector=entry_sector(bearing),
             time_uncertainty_s=uncertainty,
             confidence=confidence,
+            bracket_gap_s=last.bracket_gap_s,
             n_inbound_crossings=len(inbound),
             first_entry_time=inbound[0].event_time,
             trace=trace,
         ),
         "ok",
     )
+
+
+# --- transit -----------------------------------------------------------------
+
+# The floor is derived, not chosen. An aircraft crossing 40 NM of terminal
+# airspace faster than this would have to average a ground speed no arrival
+# holds below FL100, so a shorter "transit" is evidence of mis-paired events
+# rather than of an unusually quick approach.
+MAX_TERMINAL_GROUND_SPEED_MS = 200.0  # ~389 kt, deliberately generous
+MIN_PLAUSIBLE_TRANSIT_S = ASMA_RADIUS_M / MAX_TERMINAL_GROUND_SPEED_MS  # ~370 s
+
+# Two hours inside a 40 NM cylinder is far beyond even heavy holding. Past this
+# the likely explanation is a diversion, a go-around that produced a second
+# approach, or an entry paired with the wrong landing.
+MAX_PLAUSIBLE_TRANSIT_S = 7200.0
+
+
+@dataclass(frozen=True)
+class Transit:
+    """One arrival's time inside the ASMA, or the reason there isn't one."""
+
+    leg_id: str
+    airport_icao: str
+    entry_sector: int | None
+    transit_s: float | None
+    status: str
+
+    @property
+    def is_usable(self) -> bool:
+        return self.status == "ok" and self.transit_s is not None
+
+
+def transit_for(
+    entry: AsmaEntry | None,
+    touchdown_time: datetime | None,
+    leg_id: str,
+    airport_icao: str,
+    cfg: AsmaConfig | None = None,
+) -> Transit:
+    """Time from ring entry to touchdown, with every rejection named.
+
+    Nothing is silently dropped. Every arrival that fails to produce a transit
+    carries the reason it failed, because the difference between "we could not
+    see the entry" and "the entry we saw is impossible" matters to anyone
+    reading the population counts -- and a bare shortfall between landings and
+    transits invites the reader to assume the flattering explanation.
+    """
+    cfg = cfg or AsmaConfig()
+
+    if touchdown_time is None:
+        return Transit(leg_id, airport_icao, None, None, "no_touchdown")
+    if entry is None:
+        return Transit(leg_id, airport_icao, None, None, "no_asma_entry")
+
+    sector = entry.entry_sector
+    seconds = (touchdown_time - entry.event_time).total_seconds()
+
+    if seconds <= 0:
+        # Detection only considers observations at or before the touchdown, so
+        # this should be unreachable. It is checked anyway: if the invariant
+        # ever breaks, a negative transit would flow into the reference-time
+        # percentile and quietly corrupt every additional-ASMA figure.
+        return Transit(leg_id, airport_icao, sector, None, "non_positive_transit")
+
+    if entry.bracket_is_wide(cfg):
+        # The entry is a straight line drawn through a hole in the data. It is
+        # kept as an event but must not back a published transit.
+        return Transit(leg_id, airport_icao, sector, None, "entry_in_sampling_gap")
+
+    if seconds < MIN_PLAUSIBLE_TRANSIT_S:
+        return Transit(leg_id, airport_icao, sector, None, "implausibly_short")
+    if seconds > MAX_PLAUSIBLE_TRANSIT_S:
+        return Transit(leg_id, airport_icao, sector, None, "implausibly_long")
+
+    return Transit(leg_id, airport_icao, sector, seconds, "ok")

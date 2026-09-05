@@ -8,6 +8,7 @@ package layout -- a reader learns nothing from `cli/day3.py` about what is in it
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -15,6 +16,89 @@ import polars as pl
 
 from airops.reference.runways import configured_airports
 from airops.storage import clickhouse as ch
+
+
+def cmd_compute_asma(args: argparse.Namespace) -> int:
+    """Transits, reference calibration and additional ASMA time.
+
+    The corpus spans every day given, because a reference time is a property of
+    approach geometry rather than of one Monday; the arrivals are then written
+    per day.
+    """
+    from airops.pipelines import asma as A
+
+    days = [d.strip() for d in args.days.split(",") if d.strip()]
+    client = ch.connect()
+
+    events = pl.from_arrow(
+        client.query_arrow(
+            "SELECT toString(leg_id) AS leg_id, event_type, airport_icao, event_time, "
+            "runway_physical, entry_sector, entry_bearing_deg, bracket_gap_s "
+            "FROM flight_event FINAL WHERE toDate(event_time) IN ("
+            + ",".join(f"'{d}'" for d in days)
+            + ")"
+        )
+    )
+    assert isinstance(events, pl.DataFrame)
+    if events.is_empty():
+        print(f"no events for {days}; run detect-events first", file=sys.stderr)
+        return 1
+
+    applied, corpus, meta, stats = A.compute(events, days)
+    now = A.utc_now()
+
+    for day in days:
+        part = applied.filter(pl.col("touchdown_time").dt.date().cast(pl.Utf8) == day)
+        ch.drop_partition(client, "arrival_asma", day.replace("-", ""))
+        frame = A.to_storage_frame(part, now)
+        if not frame.is_empty():
+            ch.insert_arrow(client, "arrival_asma", frame.to_arrow())
+
+    corpus_frame = A.corpus_storage_frame(corpus, meta, now)
+    if not corpus_frame.is_empty():
+        ch.insert_arrow(client, "asma_reference_corpus", corpus_frame.to_arrow())
+
+    print(f"=== ASMA TRANSIT + ADDITIONAL TIME, days={days} ===")
+    print("")
+    print("POPULATION  (every landing appears; exclusions are named, not missing)")
+    print(f"  touchdowns (eligible)  {stats.touchdowns:,}")
+    print(f"  with an ASMA entry     {stats.with_entry:,}")
+    print(f"  USABLE TRANSITS        {stats.usable:,}")
+    for status, n in sorted(stats.by_status.items(), key=lambda kv: -kv[1]):
+        print(f"    {status:24} {n:,}")
+    print("")
+    print(f"REFERENCE CORPUS  version={meta.version}")
+    print(f"  percentile             {meta.percentile}   (pre-specified, not fitted)")
+    print(f"  min group samples      {meta.min_group_samples}")
+    print(f"  groups published       {meta.n_groups}")
+    print(f"  holding excluded       {meta.holding_excluded}  (detection not built)")
+    print(f"  corpus days            {list(meta.days)}")
+    print("")
+    print(
+        corpus.group_by("reference_grouping")
+        .agg(
+            pl.len().alias("groups"),
+            pl.col("reference_sample_n").min().alias("n_min"),
+            pl.col("reference_sample_n").max().alias("n_max"),
+            pl.col("reference_s").median().round(1).alias("median_ref_s"),
+        )
+        .sort("reference_grouping")
+    )
+    print("")
+    print("ADDITIONAL ASMA TIME per airport (negative values retained)")
+    print(
+        applied.filter(pl.col("additional_asma_s").is_not_null())
+        .group_by("airport_icao")
+        .agg(
+            pl.len().alias("n"),
+            pl.col("additional_asma_s").median().round(1).alias("median_s"),
+            pl.col("additional_asma_s").quantile(0.9).round(1).alias("p90_s"),
+            (pl.col("additional_asma_s") < 0).sum().alias("negative"),
+            pl.col("reference_is_fallback").sum().alias("fallback_ref"),
+        )
+        .sort("airport_icao")
+    )
+    return 0
 
 
 def cmd_validate_ground_reference(args: argparse.Namespace) -> int:
@@ -163,6 +247,10 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--out", default=str(Path("data/raw/eurocontrol/airport_traffic_anchors.parquet"))
     )
     pe.set_defaults(func=cmd_extract_traffic)
+
+    pa = sub.add_parser("compute-asma", help="transits, reference corpus, additional ASMA time")
+    pa.add_argument("--days", required=True, help="comma-separated YYYY-MM-DD")
+    pa.set_defaults(func=cmd_compute_asma)
 
     pg = sub.add_parser(
         "validate-ground-reference", help="ground reference vs measured QNH (sign-checked)"

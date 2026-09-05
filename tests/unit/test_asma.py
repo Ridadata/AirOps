@@ -295,3 +295,103 @@ def test_unsorted_input_is_handled() -> None:
     )
     assert ordered is not None and shuffled is not None
     assert ordered.event_time == shuffled.event_time
+
+
+# --- transit -----------------------------------------------------------------
+
+
+def entry_at(offset_s: float, *, bracket_gap_s: float = 10.0, sector: int = 0) -> object:
+    """An ASMA entry `offset_s` before the reference touchdown."""
+    from airops.core.asma import AsmaEntry
+
+    t = TOUCHDOWN - timedelta(seconds=offset_s)
+    return AsmaEntry(
+        leg_id="leg1",
+        airport_icao="EHAM",
+        event_time=t,
+        latitude=52.9,
+        longitude=4.71,
+        entry_bearing_deg=0.0,
+        entry_sector=sector,
+        time_uncertainty_s=bracket_gap_s / 2,
+        confidence=0.9,
+        bracket_gap_s=bracket_gap_s,
+        n_inbound_crossings=1,
+        first_entry_time=t,
+    )
+
+
+def test_ordinary_transit_is_the_difference() -> None:
+    from airops.core.asma import transit_for
+
+    t = transit_for(entry_at(900), TOUCHDOWN, "leg1", "EHAM")
+    assert t.is_usable
+    assert t.transit_s == pytest.approx(900.0)
+    assert t.status == "ok"
+
+
+def test_missing_entry_is_named_not_dropped() -> None:
+    from airops.core.asma import transit_for
+
+    t = transit_for(None, TOUCHDOWN, "leg1", "EHAM")
+    assert not t.is_usable
+    assert t.status == "no_asma_entry"
+    assert t.transit_s is None
+
+
+def test_missing_touchdown_is_named() -> None:
+    from airops.core.asma import transit_for
+
+    assert transit_for(entry_at(900), None, "leg1", "EHAM").status == "no_touchdown"
+
+
+def test_transit_through_a_sampling_gap_is_excluded() -> None:
+    """The entry exists but was interpolated across a hole. It stays an event
+    and must not back a published transit."""
+    from airops.core.asma import transit_for
+
+    t = transit_for(entry_at(900, bracket_gap_s=600.0), TOUCHDOWN, "leg1", "EHAM")
+    assert t.status == "entry_in_sampling_gap"
+    assert t.transit_s is None
+
+
+def test_impossibly_fast_transit_is_rejected() -> None:
+    """Crossing 40 NM of terminal airspace in two minutes needs a ground speed
+    no arrival holds. That is a mis-paired event, not a quick approach."""
+    from airops.core.asma import transit_for
+
+    assert transit_for(entry_at(120), TOUCHDOWN, "leg1", "EHAM").status == "implausibly_short"
+
+
+def test_impossibly_long_transit_is_rejected() -> None:
+    from airops.core.asma import transit_for
+
+    assert transit_for(entry_at(9000), TOUCHDOWN, "leg1", "EHAM").status == "implausibly_long"
+
+
+def test_non_positive_transit_is_guarded() -> None:
+    """Unreachable by construction -- detection only looks before touchdown --
+    but a negative transit reaching the reference percentile would corrupt every
+    additional-ASMA figure downstream, so the invariant is checked."""
+    from airops.core.asma import transit_for
+
+    assert transit_for(entry_at(-60), TOUCHDOWN, "leg1", "EHAM").status == "non_positive_transit"
+
+
+def test_plausibility_floor_is_derived_from_the_ring_and_a_speed_bound() -> None:
+    """The bound is physics, not a round number someone liked."""
+    from airops.core.asma import (
+        MAX_TERMINAL_GROUND_SPEED_MS,
+        MIN_PLAUSIBLE_TRANSIT_S,
+    )
+
+    assert pytest.approx(ASMA_RADIUS_M / MAX_TERMINAL_GROUND_SPEED_MS) == MIN_PLAUSIBLE_TRANSIT_S
+
+
+def test_sector_survives_even_when_the_transit_is_rejected() -> None:
+    """The sector is what a rejected arrival is still counted under, so it must
+    not vanish with the transit."""
+    from airops.core.asma import transit_for
+
+    t = transit_for(entry_at(120, sector=5), TOUCHDOWN, "leg1", "EHAM")
+    assert t.entry_sector == 5
