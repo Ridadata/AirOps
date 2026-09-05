@@ -55,7 +55,7 @@ jobs:
 
       - name: mypy
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: mypy airops
+        run: mypy airops services
 
       - name: import boundaries (core must stay pure)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

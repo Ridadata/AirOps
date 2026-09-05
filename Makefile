@@ -42,7 +42,7 @@ test:       ## unit tests
 
 lint:       ## ruff + mypy + import boundaries
 	$(PY) -m ruff check .
-	$(PY) -m mypy airops
+	$(PY) -m mypy airops services
 	lint-imports
 
 fmt:        ## format
@@ -50,6 +50,9 @@ fmt:        ## format
 	$(PY) -m ruff check --fix .
 
 check: lint test  ## everything CI runs
+
+api:        ## serve the read API and the UI at http://127.0.0.1:8000
+	$(PY) -m uvicorn services.api.main:app --host 127.0.0.1 --port 8000 --reload
 
 dbt-venv:   ## create the isolated dbt environment (once)
 	# dbt lives in its OWN virtualenv, deliberately. It is a CLI, not a library

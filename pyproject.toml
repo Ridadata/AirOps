@@ -16,6 +16,8 @@ dependencies = [
     "httpx>=0.28.1,<1",              # reference/OPDI downloads
     "openpyxl>=3.1,<4",              # EUROCONTROL publishes ground truth as xlsx only
     "truststore>=0.10,<1",           # verify TLS against the OS store, not a bundled CA list
+    "fastapi>=0.115,<1",             # read-only query surface over ClickHouse
+    "uvicorn>=0.34,<1",              # ASGI server for the read API
 ]
 
 [project.optional-dependencies]
@@ -92,8 +94,19 @@ markers = [
 
 # Architecture boundary enforcement. See ADR-016.
 [tool.importlinter]
-root_package = "airops"
+root_packages = ["airops", "services"]
 include_external_packages = true
+
+[[tool.importlinter.contracts]]
+# "The API is read-only" is a claim worth enforcing rather than repeating. Every
+# module that WRITES -- ingestion adapters, the pipelines that transform and
+# insert, the CLI that orchestrates them -- is forbidden here, so the serving
+# layer cannot acquire a write path by accident during a refactor. What it may
+# import is airops.storage (the read client) and airops.contracts.
+name = "the read API cannot reach a write path"
+type = "forbidden"
+source_modules = ["services.api"]
+forbidden_modules = ["airops.pipelines", "airops.adapters", "airops.cli"]
 
 [[tool.importlinter.contracts]]
 name = "core is pure: no infrastructure imports"

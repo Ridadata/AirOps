@@ -103,6 +103,7 @@ DAY_PARTITION_FORMAT: dict[str, str] = {
     "flight_event": "%Y%m%d",  # toYYYYMMDD(event_time)
     "arrival_asma": "%Y%m%d",  # toYYYYMMDD(touchdown_time)
     "weather_observation": "%Y%m%d",  # toYYYYMMDD(observed_at)
+    "validation_result": "%Y%m%d",  # toYYYYMMDD(day)
 }
 
 

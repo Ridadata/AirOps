@@ -306,6 +306,44 @@ def cmd_validate_tier_b1(args: argparse.Namespace) -> int:
     print(f"  ratio in [{lo}, {hi}] : {result['inside_band']}/{result['airports']} airports")
     print(f"  median ratio (NM)    : {result['median_ratio_nm']}")
     print(f"  TIER B1: {'PASS' if result['passed'] else 'FAIL'}")
+
+    # Persist so the Validation screen reads a measurement, not a transcription.
+    from airops.validation import store as S
+
+    rows: list[S.Result] = [
+        # DESCRIPTIVE, with no verdict of its own. The gate is per airport, so
+        # attaching the tier-wide result here labelled a median of 0.983 as
+        # "fail" on one day and the identical 0.983 as "pass" on another -- the
+        # number was right and the badge beside it contradicted it. The tier
+        # verdict is derived from the per-airport rows below.
+        S.Result(
+            S.POOLED_SCOPE,
+            "median_ratio_nm",
+            float(result["median_ratio_nm"]),
+            int(ratios.height),
+        ),
+        S.Result(
+            S.POOLED_SCOPE, "airports_inside_band", float(result["inside_band"]), ratios.height
+        ),
+    ]
+    for row in ratios.iter_rows(named=True):
+        scope = str(row["airport_icao"])
+        detected = int(row["detected"] or 0)
+        inside = row["ratio_nm"] is not None and V.RATIO_LOW <= row["ratio_nm"] <= V.RATIO_HIGH
+        rows.append(S.Result(scope, "detected", float(detected), detected))
+        if row["arr_nm"] is not None:
+            rows.append(S.Result(scope, "published_nm", float(row["arr_nm"]), int(row["arr_nm"])))
+        if row["ratio_nm"] is not None:
+            # Per-airport ratio carries the gate verdict, because the gate is
+            # per airport: a passing median hides a failing airport.
+            rows.append(
+                S.Result(scope, "ratio_nm", float(row["ratio_nm"]), detected, passed=inside)
+            )
+        if row["ratio_apt"] is not None:
+            rows.append(S.Result(scope, "ratio_apt", float(row["ratio_apt"]), detected))
+
+    written = S.record(client, "B1", day, rows, "tier-b1-v1")
+    print(f"  ({written} validation rows recorded)")
     return 0 if result["passed"] else 1
 
 

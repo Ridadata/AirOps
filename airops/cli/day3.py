@@ -21,6 +21,7 @@ from airops.reference.runways import (
     load_runways,
 )
 from airops.storage import clickhouse as ch
+from airops.validation import store as S
 
 OBS_SELECT = [*R.OBS_COLUMNS, "on_ground_stable"]
 
@@ -324,7 +325,76 @@ def cmd_validate_day3(args: argparse.Namespace) -> int:
     print(f"  matched touchdowns >= 1000 : {m.height:,}   {'PASS' if ok_n else 'FAIL'}")
     print(f"  airports >= 3              : {n_airports}      {'PASS' if ok_a else 'FAIL'}")
     print(f"  GATE G3: {'PASS' if (ok_n and ok_a) else 'FAIL'}")
+
+    # Persist, so the Validation screen queries a measurement instead of
+    # displaying one a human retyped from this terminal.
+    written = S.record(
+        client, "A", day, _tier_a_results(ours, opdi, res, m, n_airports, V), E.METHOD_VERSION
+    )
+    print(f"  ({written} validation rows recorded)")
     return 0
+
+
+def _tier_a_results(
+    ours: pl.DataFrame,
+    opdi: pl.DataFrame,
+    res: Any,
+    matched: pl.DataFrame,
+    n_airports: int,
+    V: Any,
+) -> list[S.Result]:
+    """Flatten the Tier A report into storable rows.
+
+    Populations are recorded alongside the metrics deliberately: a median
+    timing error without eligible/detected/matched beside it is a number
+    without a denominator, and the screen must not be able to show one without
+    the other.
+    """
+    total = matched.height
+    out = [
+        S.Result(S.POOLED_SCOPE, "airops_events", float(ours.height), ours.height),
+        S.Result(S.POOLED_SCOPE, "opdi_eligible", float(opdi.height), opdi.height),
+        S.Result(S.POOLED_SCOPE, "matched", float(total), total, passed=total >= 1000),
+        S.Result(
+            S.POOLED_SCOPE,
+            "unmatched_airops",
+            float(res.unmatched_airops.height),
+            res.unmatched_airops.height,
+        ),
+        S.Result(
+            S.POOLED_SCOPE,
+            "unmatched_opdi",
+            float(res.unmatched_opdi.height),
+            res.unmatched_opdi.height,
+        ),
+        S.Result(S.POOLED_SCOPE, "airports", float(n_airports), n_airports, passed=n_airports >= 3),
+    ]
+
+    overall = V.timing_metrics(matched)
+    for column in (
+        "median_dt_s",
+        "median_abs_dt_s",
+        "p90_abs_dt_s",
+        "p95_abs_dt_s",
+        "within_30s_pct",
+    ):
+        if column in overall.columns:
+            out.append(S.Result(S.POOLED_SCOPE, column, float(overall[column][0]), total))
+
+    per_airport = V.timing_metrics(matched, by="airport_icao")
+    for row in per_airport.iter_rows(named=True):
+        scope, n = str(row["airport_icao"]), int(row["n"])
+        for column in ("median_dt_s", "p95_abs_dt_s", "within_30s_pct"):
+            if row.get(column) is not None:
+                out.append(S.Result(scope, column, float(row[column]), n))
+
+    runway = V.runway_metrics(matched)
+    for column in ("evaluated", "correct", "abstained", "accuracy_pct"):
+        if column in runway.columns:
+            out.append(
+                S.Result(S.POOLED_SCOPE, f"runway_{column}", float(runway[column][0]), total)
+            )
+    return out
 
 
 def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

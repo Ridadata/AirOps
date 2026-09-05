@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirOps — arrival performance from open data</title>
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <strong>AirOps</strong>
+    <span class="sub">arrival performance reconstructed from open ADS-B</span>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-screen="airport" class="active">Airport</button>
+    <button data-screen="flight">Flight</button>
+    <button data-screen="validation">Validation</button>
+  </nav>
+</header>
+
+<!--
+  Shown on every screen, not tucked into an About page. The corpus is two
+  Mondays in 2022; a viewer who mistakes this for live data would misread every
+  number on the site.
+-->
+<div class="banner" id="mode-banner">
+  <strong>REPLAY OF REAL HISTORICAL DATA</strong>
+  — reconstructed from OpenSky archives. Not live, not operational.
+</div>
+
+<main id="app">
+  <section id="screen-airport" class="screen"></section>
+  <section id="screen-flight" class="screen" hidden></section>
+  <section id="screen-validation" class="screen" hidden></section>
+</main>
+
+<footer class="foot" id="provenance"></footer>
+
+<script type="module" src="/ui/app.js"></script>
+</body>
+</html>

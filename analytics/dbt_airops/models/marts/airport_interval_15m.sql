@@ -26,7 +26,13 @@ with arrivals as (
         -- A COVERAGE figure, not a quality one: a low value means the ring
         -- crossing was not observed, not that the arrivals were bad.
         round(countIf(a.transit_s is not null) / count(), 3)     as asma_coverage,
-        countIf(a.reference_is_fallback)                         as n_fallback_reference
+        -- Only arrivals that actually PRODUCED a figure. A rejected arrival
+        -- still resolves to a reference group -- the join matches on airport
+        -- alone -- so counting every fallback flag reported 3 coarse
+        -- references in an interval with 0 usable transits, which is not a
+        -- statement that can be true.
+        countIf(a.reference_is_fallback and a.additional_asma_s is not null)
+                                                                as n_fallback_reference
     from {{ ref('stg_arrival_asma') }} a
     group by a.airport_icao, interval_start
 
