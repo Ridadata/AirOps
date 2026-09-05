@@ -98,8 +98,7 @@ def test_append_only_tables_are_not_registered_for_day_drops() -> None:
 def test_registered_format_matches_the_declared_partition(table: str) -> None:
     expression = declared_partitions()[table]
     assert DAY_PARTITION_FORMAT[table] == expected_format(expression), (
-        f"{table} is PARTITION BY {expression} but registered as "
-        f"{DAY_PARTITION_FORMAT[table]!r}"
+        f"{table} is PARTITION BY {expression} but registered as {DAY_PARTITION_FORMAT[table]!r}"
     )
 
 
@@ -117,9 +116,9 @@ def test_a_day_key_round_trips_to_a_single_day() -> None:
     """Two distinct days must produce two distinct keys, or one drop takes both."""
     a, b = date(2022, 6, 20), date(2022, 6, 27)
     for table, fmt in DAY_PARTITION_FORMAT.items():
-        assert a.strftime(fmt) != b.strftime(
-            fmt
-        ), f"{table}: {a} and {b} share a partition key under {fmt!r}"
+        assert a.strftime(fmt) != b.strftime(fmt), (
+            f"{table}: {a} and {b} share a partition key under {fmt!r}"
+        )
 
 
 def test_month_format_would_collide_proving_the_test_has_teeth() -> None:
