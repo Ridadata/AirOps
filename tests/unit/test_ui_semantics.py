@@ -196,13 +196,34 @@ def test_stylesheets_are_linked_not_imported() -> None:
 # --- the shell's non-negotiable markup ---------------------------------------
 
 
-def test_the_replay_banner_is_in_static_markup() -> None:
+def test_the_historical_status_is_in_static_markup() -> None:
     """The corpus is 2022. A viewer who mistakes it for live data misreads every
-    number, so the banner must survive a JavaScript exception -- which means it
-    has to be in the document, not rendered by a module."""
+    number, so the statement must survive a JavaScript exception -- which means
+    it has to be in the document, not rendered by a module.
+
+    The full-width alert strip was replaced by a designed status pill in the
+    hero, but that pill is drawn by `shell.js`. The GUARANTEE therefore moved to
+    the footer rather than being dropped with the banner: what is asserted here
+    is the property, not the old markup.
+    """
     html = (UI_DIR / "index.html").read_text(encoding="utf-8").upper()
-    assert "REPLAY" in html
-    assert "NOT LIVE" in html
+    assert "HISTORICAL" in html, "no static statement that this data is historical"
+    assert "NOT LIVE" in html, "no static statement that this data is not live"
+    assert "NOT OPERATIONAL" in html
+
+
+def test_the_hero_status_pill_exists_alongside_it() -> None:
+    """The visible treatment is the pill; the footer is the fallback. Both must
+    be present, or the redesign has either lost the honesty or lost the
+    prominence."""
+    shell = (UI_DIR / "shell.js").read_text(encoding="utf-8")
+    assert "status-pill" in shell
+    assert "Historical OpenSky data" in shell
+
+    styled = any(
+        ".status-pill" in sheet.read_text(encoding="utf-8") for sheet in linked_stylesheets()
+    )
+    assert styled, "the pill has no styling; it would read as plain text"
 
 
 def test_every_screen_has_a_static_container() -> None:
@@ -230,6 +251,23 @@ def _document_references() -> list[tuple[Path, str]]:
     html_path = UI_DIR / "index.html"
     html = html_path.read_text(encoding="utf-8")
     return [(html_path, u) for u in re.findall(r'(?:src|href)="(/ui/[^"]+)"', html)]
+
+
+def _module_asset_references() -> list[tuple[Path, str]]:
+    """(referrer, url) for every `/ui/...` asset a module names in a string.
+
+    The resolver below already followed hrefs in the HTML and import specifiers
+    between modules, but an asset referenced from JavaScript sat in neither set.
+    The navbar logo is exactly that: delete the file and the brand becomes a
+    broken-image icon while every assertion here stays green -- the same shape of
+    hole the resolver was written to close, one layer further in.
+    """
+    out: list[tuple[Path, str]] = []
+    for path in ui_sources():
+        source = strip_comments(path.read_text(encoding="utf-8"))
+        for url in re.findall(r"/ui/[A-Za-z0-9._/-]+", source):
+            out.append((path, url))
+    return out
 
 
 def _module_imports() -> list[tuple[Path, str]]:
@@ -261,8 +299,8 @@ def test_every_reference_resolves_to_a_real_file() -> None:
     `Path.exists()` is case-insensitive on Windows and CI runs on Linux -- so
     `runway-Diagram.js` would pass locally and 404 in production.
     """
-    references = _document_references() + _module_imports()
-    assert len(references) >= 15, "suspiciously few references; the scan is probably broken"
+    references = _document_references() + _module_imports() + _module_asset_references()
+    assert len(references) >= 16, "suspiciously few references; the scan is probably broken"
 
     broken: list[str] = []
     for referrer, spec in references:

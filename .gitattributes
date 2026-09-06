@@ -22,3 +22,9 @@ Makefile text eol=lf
 *.css  text eol=lf
 *.html text eol=lf
 *.mjs  text eol=lf
+
+# Brand and UI imagery. Binary is what git would infer anyway, but stating it
+# means a future `* text=auto` cannot corrupt a logo by newline-normalising it.
+*.png  binary
+*.webp binary
+*.jpg  binary

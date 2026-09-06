@@ -6,7 +6,7 @@
 
 import * as api from "./lib/api.js";
 import { $, $$, asNode, clear, el, loading, stateBlock } from "./lib/dom.js";
-import { brandMark, icon } from "./lib/icons.js";
+import { icon } from "./lib/icons.js";
 
 const SCREENS = {
   airport: { label: "Airport", icon: "airport", load: () => import("./pages/airport.js") },
@@ -115,7 +115,24 @@ function setHero(spec) {
             ...spec.meta.flatMap((m, i) => (i ? [el("span", { class: "dot" }, "·"), m] : [m]))
           )
         : null,
-      spec.badges && spec.badges.length ? el("div", { class: "hero__badges" }, ...spec.badges) : null,
+      el(
+        "div",
+        { class: "hero__badges" },
+        // Replaces the full-width alert strip. Same fact, stated once, in the
+        // place a reader is already looking rather than shouted above the fold.
+        el(
+          "span",
+          {
+            class: "status-pill",
+            title:
+              "Reconstructed from archived OpenSky ADS-B observations. Not live, not operational.",
+          },
+          el("span", { class: "status-pill__dot", "aria-hidden": "true" }),
+          "Historical OpenSky data"
+        ),
+        el("span", { class: "status-pill status-pill--muted" }, "Research · non-operational"),
+        ...(spec.badges || [])
+      ),
       spec.lede ? el("p", { class: "hero__lede" }, spec.lede) : null,
       controls.length ? el("div", { class: "hero__controls" }, ...controls) : null
     )
@@ -269,14 +286,20 @@ function buildTopbar() {
     { class: "topbar" },
     el(
       "a",
-      { class: "brand", href: "?screen=airport", "aria-label": "AirOps home" },
-      el("span", { class: "brand__mark" }, brandMark(30)),
-      el(
-        "span",
-        {},
-        el("span", { class: "brand__name" }, "AirOps"),
-        el("span", { class: "brand__tag" }, "Arrival performance intelligence")
-      )
+      { class: "brand", href: "?screen=airport", "aria-label": "AirOps — arrival performance intelligence" },
+      // The LIGHT lockup: the supplied logo's wordmark is dark navy, which would
+      // be all but invisible on this bar. The blue mark is untouched; only the
+      // wordmark is repainted, and the antialiasing rides in the alpha channel
+      // so nothing is re-rasterised.
+      el("img", {
+        class: "brand__logo",
+        src: "/ui/assets/logo-light.webp",
+        alt: "AirOps",
+        width: 440,
+        height: 107,
+        decoding: "async",
+      }),
+      el("span", { class: "brand__tag" }, "Arrival performance intelligence")
     ),
     nav,
     el("div", { class: "topbar__spacer" }),

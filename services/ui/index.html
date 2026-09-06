@@ -13,6 +13,8 @@
   Explicit <link> tags rather than @import chaining, so a test can read the
   stylesheets the page actually loads by parsing these hrefs.
 -->
+<link rel="icon" type="image/png" sizes="32x32" href="/ui/assets/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/ui/assets/favicon-180.png">
 <link rel="stylesheet" href="/ui/styles/tokens.css">
 <link rel="stylesheet" href="/ui/styles/base.css">
 <link rel="stylesheet" href="/ui/styles/layout.css">
@@ -22,18 +24,6 @@
 <body class="shell">
 
 <div id="topbar-host"></div>
-
-<!--
-  STATIC MARKUP, never rendered from JavaScript.
-
-  If a module throws, every panel below can fail and this statement still
-  stands. A viewer who mistakes a 2022 corpus for live operations misreads every
-  number on the page, so "not live" must not depend on a script succeeding.
--->
-<div class="banner" role="note">
-  <strong>REPLAY OF REAL HISTORICAL DATA</strong>
-  <span>— reconstructed from OpenSky archives. Not live, not operational.</span>
-</div>
 
 <div id="hero" class="hero"></div>
 
@@ -47,9 +37,23 @@
 
 <footer class="foot">
   <div id="provenance"></div>
+  <!--
+    STATIC MARKUP, never rendered from JavaScript.
+
+    The hero carries a designed "Historical OpenSky data" pill, but that is drawn
+    by a module. If a module throws, every panel above can fail and this
+    statement still stands. A viewer who mistakes a 2022 corpus for live
+    operations misreads every number on the page, so "not live" must not depend
+    on a script succeeding.
+  -->
+  <p class="foot__status">
+    <span class="foot__status-dot" aria-hidden="true"></span>
+    <strong>Replay of real historical data.</strong>
+    Reconstructed from archived OpenSky ADS-B observations — not live, not operational.
+  </p>
   <p class="foot__note">
     AirOps — research and non-commercial use only. Aircraft data from the OpenSky Network;
-    validation references from EUROCONTROL/OPDI; airport and runway geometry from OurAirports.
+    validation references from EUROCONTROL and OPDI; airport and runway geometry from OurAirports.
   </p>
 </footer>
 

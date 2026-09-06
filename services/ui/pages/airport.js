@@ -279,7 +279,10 @@ export async function render(container, ctx) {
     eyebrow: meta.iata ? `${meta.iata} · ${meta.municipality ?? ""}`.trim() : "Airport",
     title: `${icao} — ${meta.name ?? icao}`,
     flag: meta.flag,
-    meta: [day, "Historical OpenSky data"],
+    // Just the day. The provenance that used to live here is now carried by
+    // the hero status pill, and stating it twice in adjacent lines read as a
+    // stutter rather than as emphasis.
+    meta: [day],
     lede: "Reconstructed arrival performance from open ADS-B.",
     image: "airport-hero",
     controls: [

@@ -4,17 +4,21 @@
 .kpi {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-5) var(--space-4);
 }
 
 .kpi__icon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   color: #fff;
+  /* Aligns the glyph with the cap-height of the label above the number rather
+   * than with the top of the card. */
+  margin-top: 2px;
 }
 
 /* Icon colour carries the same meaning as everywhere else: blue operational,
@@ -42,7 +46,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .kpi__value {
@@ -50,21 +54,24 @@
   align-items: baseline;
   gap: var(--space-2);
   flex-wrap: wrap;
+  margin: 1px 0 2px;
 }
 
 .kpi__support {
   color: var(--text-muted);
+  line-height: 1.45;
 }
 
 /* Day-over-day change. Only rendered when a previous corpus day exists, and its
  * title always names the date -- the corpus is Mondays only, so "previous" is a
  * week earlier and must never be implied to be yesterday. */
 .delta {
-  font-size: var(--text-small);
-  font-weight: 600;
-  padding: 1px var(--space-2);
+  font-size: 0.75rem;
+  font-weight: 620;
+  padding: 2px var(--space-2);
   border-radius: var(--radius-pill);
   white-space: nowrap;
+  letter-spacing: 0.005em;
 }
 /* Toned by whether the change is WELCOME, not by which way the number moved --
  * a rise in delay is an increase and a deterioration at the same time. */
@@ -134,14 +141,24 @@
   align-items: center;
   gap: 4px;
   color: var(--blue-600);
-  font-weight: 550;
+  font-weight: 600;
   font-size: var(--text-small);
+  opacity: 0.75;
+  transition: opacity var(--transition), gap var(--transition);
+}
+tr:hover .linkish {
+  opacity: 1;
+  gap: 7px;
 }
 
 /* --- charts -------------------------------------------------------------- */
 .chart {
   width: 100%;
   color: var(--text-secondary);
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--surface-muted) 0%, var(--surface) 70%);
+  border: 1px solid var(--border);
 }
 
 .chart__svg {
@@ -171,8 +188,9 @@
 
 .legend {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-5);
   flex-wrap: wrap;
+  align-items: center;
   font-size: var(--text-small);
   color: var(--text-secondary);
 }
@@ -303,4 +321,64 @@
   bottom: -2px;
   border-left: 1px dashed var(--text-muted);
   opacity: 0.65;
+}
+
+/* --- status pill ---------------------------------------------------------
+ *
+ * Replaces the full-width alert strip that used to sit above the hero. Same
+ * fact, stated once, in the place a reader is already looking. It is a status,
+ * not a warning: nothing is wrong, the data is simply historical.
+ *
+ * The equivalent statement also lives in the footer as static markup, because
+ * this one is drawn by JavaScript and the honesty must not depend on a module
+ * loading.
+ */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.09);
+  color: #dbe6f5;
+  font-size: var(--text-small);
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(2px);
+}
+
+.status-pill__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber-500);
+  flex-shrink: 0;
+}
+
+.status-pill--muted {
+  color: #a6b8d2;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+  font-weight: 500;
+}
+
+/* --- panel head: subtle brand accent on section titles ------------------- */
+.panel__title {
+  position: relative;
+  padding-left: var(--space-3);
+}
+.panel__title::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 1.05em;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--blue-500), var(--blue-400));
+}
+.panel__title svg {
+  color: var(--blue-600);
 }
