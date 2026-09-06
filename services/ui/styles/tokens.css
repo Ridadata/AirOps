@@ -1,0 +1,138 @@
+/* AirOps design tokens.
+ *
+ * One place for colour, space, radius, shadow and type. Component CSS refers to
+ * these and never writes a raw hex value, so "a slightly different blue" cannot
+ * accumulate across files.
+ *
+ * COLOUR IS SEMANTIC HERE. Blue is operational, teal is coverage, green is
+ * externally validated, amber is inferred or missing, violet is analytical, and
+ * red means an actual failure -- never decoration. A reader who learns the code
+ * once can read any screen.
+ */
+
+:root {
+  /* --- foundation ------------------------------------------------------- */
+  --navy-950: #070d1a;
+  --navy-900: #0d1626;
+  --navy-850: #121e33;
+  --navy-800: #17263f;
+  --navy-700: #1f3352;
+  --navy-600: #2b4468;
+
+  /* --- primary / operational -------------------------------------------- */
+  --blue-700: #1442a8;
+  --blue-600: #1a56db;
+  --blue-500: #2f6fe4;
+  --blue-400: #5b90ee;
+  --blue-200: #b9d0f8;
+  --blue-100: #dde9fc;
+
+  /* --- coverage / healthy ----------------------------------------------- */
+  --cyan-500: #0ea5b7;
+  --teal-600: #0b8f86;
+  --teal-500: #12a594;
+  --teal-100: #d3f2ec;
+
+  /* --- externally validated --------------------------------------------- */
+  --green-600: #15803d;
+  --green-500: #1a9a4b;
+  --green-100: #dcf5e4;
+
+  /* --- inferred / caution / missing ------------------------------------- */
+  --amber-600: #b45309;
+  --amber-500: #d98324;
+  --amber-200: #f6dfae;
+  --amber-100: #fdf3e0;
+
+  --orange-500: #e2703a;
+
+  /* --- analytical / reference ------------------------------------------- */
+  --violet-600: #6d3fd4;
+  --violet-500: #8257e5;
+  --violet-100: #ece5fb;
+
+  /* --- actual failure only ---------------------------------------------- */
+  --red-600: #b3261e;
+  --red-100: #fbe4e2;
+
+  /* --- surfaces --------------------------------------------------------- */
+  --surface: #ffffff;
+  --surface-muted: #f6f8fb;
+  --surface-sunken: #eef2f7;
+  --border: #e2e7ee;
+  --border-strong: #cbd4e0;
+
+  /* --- text ------------------------------------------------------------- */
+  --text-primary: #101828;
+  --text-secondary: #475467;
+  --text-muted: #6d7789;
+  --text-inverse: #f4f7fb;
+
+  /* --- state ------------------------------------------------------------ */
+  --success: var(--green-600);
+  --warning: var(--amber-600);
+  --danger: var(--red-600);
+  --unknown: #7c8698;
+
+  /* ABSENT IS ITS OWN COLOUR, and deliberately not a value colour. A reader
+   * must see at a glance that a cell is empty because nothing was measured,
+   * not because the measurement was small. The name is asserted by a test. */
+  --absent: #9aa3b2;
+
+  /* --- spacing ---------------------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* --- radius: moderate, not the 24-32px "AI card" look ----------------- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* --- elevation: three subtle levels ----------------------------------- */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-2: 0 2px 6px rgba(16, 24, 40, 0.07), 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-3: 0 12px 28px rgba(16, 24, 40, 0.12);
+
+  /* --- layout ----------------------------------------------------------- */
+  --content-max: 1600px;
+  --header-height: 62px;
+
+  /* --- type: no remote font; every face here is present locally --------- */
+  --font-sans: Inter, "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --text-hero: clamp(2.1rem, 3.4vw, 3.1rem);
+  --text-h1: 1.75rem;
+  --text-h2: 1.25rem;
+  --text-h3: 1rem;
+  --text-metric: clamp(1.6rem, 2.1vw, 2.2rem);
+  --text-body: 0.9375rem;
+  --text-small: 0.8125rem;
+  --text-label: 0.6875rem;
+
+  --transition: 130ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Dark analytics surfaces, used by the Flight screen. Same tokens, different
+ * values -- so a component written once reads correctly in both contexts and
+ * the two screens stay recognisably one product. */
+.theme-dark {
+  --surface: var(--navy-850);
+  --surface-muted: var(--navy-900);
+  --surface-sunken: var(--navy-950);
+  --border: #22344f;
+  --border-strong: #33496b;
+  --text-primary: #eaf0f9;
+  --text-secondary: #a8b6cc;
+  --text-muted: #7d8da3;
+  --absent: #6b7a92;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-3: 0 16px 34px rgba(0, 0, 0, 0.5);
+}

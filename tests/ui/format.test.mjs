@@ -15,7 +15,7 @@ import {
   pctValue,
   tierVerdict,
   weatherCells,
-} from "../../services/ui/format.js";
+} from "../../services/ui/lib/format.js";
 
 // --- absence is not zero -----------------------------------------------------
 

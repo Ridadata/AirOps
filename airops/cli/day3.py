@@ -394,6 +394,17 @@ def _tier_a_results(
             out.append(
                 S.Result(S.POOLED_SCOPE, f"runway_{column}", float(runway[column][0]), total)
             )
+
+    # Per-airport runway agreement. Already computed and printed to the terminal
+    # but never stored, so a screen could only show one pooled number for four
+    # airports with visibly different coverage. Storing it invents nothing -- it
+    # is the same measurement, kept.
+    for row in V.runway_metrics(matched, by="airport_icao").iter_rows(named=True):
+        scope = str(row["airport_icao"])
+        evaluated = int(row.get("evaluated") or 0)
+        for column in ("evaluated", "correct", "abstained", "accuracy_pct"):
+            if row.get(column) is not None:
+                out.append(S.Result(scope, f"runway_{column}", float(row[column]), evaluated))
     return out
 
 

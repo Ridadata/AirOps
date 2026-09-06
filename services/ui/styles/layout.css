@@ -1,0 +1,411 @@
+/* Application shell: header, hero, page grids, responsive behaviour. */
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- top navigation ------------------------------------------------------ */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: var(--header-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 0 var(--space-5);
+  background: var(--navy-950);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: var(--text-inverse);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+}
+
+.brand__mark {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.brand__name {
+  font-size: 1.0625rem;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}
+
+.brand__tag {
+  display: block;
+  font-size: 0.5625rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7d90ae;
+}
+
+.nav {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.nav__link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  position: relative;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #a9bad4;
+  font-size: var(--text-small);
+  font-weight: 550;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.nav__link:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-inverse);
+}
+
+/* Selected state is a background AND an accent bar, so it does not rely on
+ * colour alone; aria-current carries it to assistive technology. */
+.nav__link[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+
+.nav__link[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--blue-400);
+}
+
+.topbar__spacer {
+  flex: 1;
+}
+
+/* --- search -------------------------------------------------------------- */
+.search {
+  position: relative;
+  width: min(420px, 34vw);
+  flex-shrink: 1;
+}
+
+.search__field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.search__field:focus-within {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: var(--blue-400);
+}
+
+.search__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-inverse);
+  font-size: var(--text-small);
+}
+.search__input::placeholder {
+  color: #8ea1bd;
+}
+.search__input:focus {
+  outline: none;
+}
+
+.search__kbd {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: #8ea1bd;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-sm);
+  padding: 1px 5px;
+}
+
+.search__results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-3);
+  overflow: hidden;
+  z-index: 50;
+}
+
+.search__hit {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.search__hit:hover,
+.search__hit:focus-visible {
+  background: var(--surface-muted);
+}
+.search__hit small {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+/* --- mode banner ---------------------------------------------------------
+ * Static markup, never rendered by JS: if a script throws, the "this is not
+ * live" statement must still be on the page.
+ */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5);
+  background: var(--amber-100);
+  border-bottom: 1px solid var(--amber-200);
+  color: #6b4e0e;
+  font-size: var(--text-small);
+}
+
+/* --- hero ---------------------------------------------------------------- */
+.hero {
+  position: relative;
+  isolation: isolate;
+  background: var(--navy-900);
+  color: var(--text-inverse);
+  overflow: hidden;
+}
+
+/* The photograph, when one is supplied. Until then the synthetic sky below
+ * shows through, so the layout is identical with or without an asset. */
+.hero__media {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-size: cover;
+  background-position: center 58%;
+}
+
+/* Gradient weighted to the left so the title always has contrast regardless of
+ * what the photograph happens to be doing behind it. */
+.hero__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgba(7, 13, 26, 0.96) 0%, rgba(7, 13, 26, 0.82) 38%, rgba(7, 13, 26, 0.28) 78%, rgba(7, 13, 26, 0.42) 100%),
+    linear-gradient(180deg, rgba(7, 13, 26, 0.45) 0%, rgba(7, 13, 26, 0) 45%, rgba(7, 13, 26, 0.55) 100%);
+}
+
+.hero__inner {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.hero__eyebrow {
+  font-size: var(--text-label);
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #92a8c8;
+}
+
+.hero__title {
+  font-size: var(--text-hero);
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  line-height: 1.06;
+  margin: 0;
+}
+
+.hero__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  color: #c3d2e6;
+  font-size: 0.9375rem;
+}
+
+.hero__rule {
+  width: 56px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--blue-400);
+}
+
+.hero__lede {
+  color: #a9bdd8;
+  max-width: 60ch;
+}
+
+.hero__controls {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field > .label {
+  color: #8ea3c0;
+}
+
+.field select {
+  min-width: 13rem;
+  padding: var(--space-2) var(--space-3);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-md);
+  color: var(--text-inverse);
+  cursor: pointer;
+}
+
+.field select option {
+  color: var(--text-primary);
+}
+
+/* --- page grids ---------------------------------------------------------- */
+.page {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  width: 100%;
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.kpi-row--six {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+/* Chart gets the space; the side rail carries weather and geometry. */
+.split-main {
+  display: grid;
+  grid-template-columns: minmax(0, 2.15fr) minmax(300px, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.split-even {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.split-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.foot {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  width: 100%;
+  padding: var(--space-4) var(--space-5) var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  border-top: 1px solid var(--border);
+}
+
+/* --- responsive ---------------------------------------------------------- */
+@media (max-width: 1399px) {
+  .kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kpi-row--six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .split-main,
+  .split-rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 999px) {
+  .split-even {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .search {
+    width: 220px;
+  }
+  .brand__tag {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .kpi-row,
+  .kpi-row--six {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .topbar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-3);
+    gap: var(--space-2);
+  }
+  .search {
+    order: 3;
+    width: 100%;
+  }
+  .nav__link span {
+    display: none;
+  }
+  .page,
+  .hero__inner {
+    padding: var(--space-4) var(--space-3);
+  }
+}

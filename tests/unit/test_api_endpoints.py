@@ -354,3 +354,150 @@ def test_null_verdict_is_preserved_not_inherited(
     assert metrics["median_ratio_nm"] is None
     assert metrics["ratio_nm"] is False
     assert body["tiers"][0]["gate_passed"] is False
+
+
+# --- arrivals, runways, search ------------------------------------------------
+
+
+def arrival_row(**overrides: object) -> dict:
+    base = {
+        "leg_id": "03253b31-902f-5de9-ac62-7778b9c7afb9",
+        "icao24": "484559",
+        "callsign": "KLM90Z",
+        "touchdown_time": datetime(2022, 6, 27, 14, 21, tzinfo=UTC),
+        "detection_method": "descent_termination",
+        "confidence": 0.97,
+        "runway_ident": "18R",
+        "runway_physical": "18R/36L",
+        "runway_reason": "ok",
+        "asma_status": "ok",
+        "transit_s": 1020.6,
+        "additional_asma_s": 241.8,
+        "entry_sector": 5,
+    }
+    return {**base, **overrides}
+
+
+def test_arrivals_returns_leg_ids_that_can_be_opened(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole point of the endpoint: the Airport screen can link to a flight
+    instead of asking a user to paste a UUID."""
+    stub_rows(monkeypatch, lambda sql: [arrival_row()])
+    body = client.get(f"/v1/airports/EHAM/arrivals?day={DAY}").json()
+    assert body["returned"] == 1
+    assert body["arrivals"][0]["leg_id"] == "03253b31-902f-5de9-ac62-7778b9c7afb9"
+    assert body["arrivals"][0]["callsign"] == "KLM90Z"
+
+
+def test_arrivals_keeps_landings_that_produced_no_transit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A landing with no ASMA entry must still be listed, with the reason -- a
+    shortfall between "arrivals" and "arrivals shown" invites the reader to
+    guess the flattering explanation."""
+    stub_rows(
+        monkeypatch,
+        lambda sql: [
+            arrival_row(asma_status="no_asma_entry", transit_s=None, additional_asma_s=None)
+        ],
+    )
+    row = client.get(f"/v1/airports/EHAM/arrivals?day={DAY}").json()["arrivals"][0]
+    assert row["asma_status"] == "no_asma_entry"
+    assert row["transit_s"] is None
+    assert row["additional_asma_s"] is None
+
+
+def test_arrivals_renders_an_abstained_runway_as_null_with_a_reason(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_rows(
+        monkeypatch,
+        lambda sql: [
+            arrival_row(runway_ident="", runway_physical="", runway_reason="margin_too_small")
+        ],
+    )
+    row = client.get(f"/v1/airports/EHAM/arrivals?day={DAY}").json()["arrivals"][0]
+    assert row["runway_ident"] is None
+    assert row["runway_reason"] == "margin_too_small"
+
+
+def test_arrivals_reports_truncation_explicitly(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A silently clipped list is how a table starts under-reporting an airport.
+    The handler over-fetches by one so it can say so."""
+    stub_rows(monkeypatch, lambda sql: [arrival_row() for _ in range(3)])
+    body = client.get(f"/v1/airports/EHAM/arrivals?day={DAY}&limit=2").json()
+    assert body["returned"] == 2
+    assert body["truncated"] is True
+
+
+def test_arrivals_rejects_an_unknown_airport(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_rows(monkeypatch, lambda sql: [])
+    assert client.get(f"/v1/airports/LFPG/arrivals?day={DAY}").status_code == 404
+
+
+def test_runway_geometry_does_not_claim_clickhouse_provenance(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """THE honesty check for this endpoint. Runway geometry is read from the
+    OurAirports snapshot; a response inheriting the default "clickhouse" source
+    would be a false traceability claim in the one project that cannot afford
+    one."""
+    body = client.get("/v1/airports/EHAM/runways").json()
+    assert body["provenance"]["source"] == "ourairports-snapshot"
+    assert body["provenance"]["source"] != "clickhouse"
+
+
+def test_runway_geometry_returns_both_thresholds(client: TestClient) -> None:
+    body = client.get("/v1/airports/EHAM/runways").json()
+    assert body["runways"], "EHAM has six runways in the snapshot"
+    first = body["runways"][0]
+    for field in ("le_latitude", "le_longitude", "he_latitude", "he_longitude", "length_m"):
+        assert isinstance(first[field], float)
+
+
+def test_airports_now_carry_their_identity(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`name` was declared from the start and never populated -- every airport
+    rendered as a bare ICAO code."""
+    stub_rows(monkeypatch, lambda sql: [])
+    body = client.get("/v1/airports").json()
+    eham = next(a for a in body if a["airport_icao"] == "EHAM")
+    assert eham["name"]
+    assert eham["iso_country"] == "NL"
+    assert eham["iata"] == "AMS"
+
+
+def test_search_rejects_unsafe_input_without_touching_the_database(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API's standing invariant is that no free text reaches the database.
+    A term outside the safe alphabet must return empty, not a query."""
+    queries: list[str] = []
+    stub_rows(monkeypatch, lambda sql: queries.append(sql) or [])
+    body = client.get("/v1/search?q=' OR 1=1--").json()
+    assert body["hits"] == []
+    assert not queries, "an unsafe term must never reach the database"
+
+
+def test_search_finds_an_airport_by_code(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_rows(monkeypatch, lambda sql: [])
+    hits = client.get("/v1/search?q=EHAM").json()["hits"]
+    assert any(h["kind"] == "airport" and h["params"]["airport"] == "EHAM" for h in hits)
+
+
+def test_search_hits_carry_navigation_parameters(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hit that cannot be navigated to is decoration."""
+    stub_rows(monkeypatch, lambda sql: [])
+    for hit in client.get("/v1/search?q=AMS").json()["hits"]:
+        assert hit["screen"] in {"airport", "flight", "validation"}
+        assert hit["params"]

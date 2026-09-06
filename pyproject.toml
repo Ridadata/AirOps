@@ -79,6 +79,9 @@ module = "tests.*"
 disallow_untyped_defs = false
 
 [tool.pytest.ini_options]
+# An empty parameter set is a SKIP by default, so a guard whose collection
+# silently went empty would report green. Make it a failure instead.
+empty_parameter_set_mark = "fail_at_collect"
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
 # scripts/ is operational tooling invoked from bash, deliberately NOT part of the

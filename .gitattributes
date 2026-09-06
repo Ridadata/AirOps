@@ -15,3 +15,10 @@ Makefile text eol=lf
 *.tar  binary
 *.gz   binary
 *.parquet binary
+
+# Frontend sources: pin line endings like everything else, so a Windows
+# checkout does not produce noisy mixed-ending diffs.
+*.js   text eol=lf
+*.css  text eol=lf
+*.html text eol=lf
+*.mjs  text eol=lf

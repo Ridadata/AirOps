@@ -6,14 +6,21 @@ only modules that write. An API that cannot reach a write path cannot corrupt
 the record it serves, and the guarantee survives refactoring because the build
 enforces it rather than a comment.
 
-ClickHouse remains the source of truth. Nothing is computed here that the
-pipeline has not already computed and stored -- the handlers select, and
-`shaping` converts rows to responses. That is why the interesting behaviour is
-testable without a database: the shaping layer is pure.
+ClickHouse is the source of truth for everything the pipeline produced, and
+nothing here recomputes it -- the handlers select, and `shaping` converts rows
+to responses. That is why the interesting behaviour is testable without a
+database: the shaping layer is pure.
+
+ONE endpoint is not backed by ClickHouse. Runway geometry is read from the
+pinned OurAirports reference snapshot, and its response says so in its own
+`provenance.source` rather than inheriting the default. A response that claimed
+the warehouse for a CSV would be a false traceability claim, which is a worse
+defect here than a wrong number.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -22,13 +29,18 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from airops.reference.airports import airport_metadata
 from airops.storage import clickhouse as ch
 from services.api import shaping
 from services.api.models import (
+    AirportRunways,
     AirportState,
     AirportSummary,
     AirportTimeline,
+    ArrivalList,
     FlightDetail,
+    SearchHit,
+    SearchResults,
     Trajectory,
     ValidationSummary,
 )
@@ -66,9 +78,13 @@ def _now() -> datetime:
 
 
 def _known_airports() -> list[str]:
-    from airops.reference.runways import configured_airports
+    """Configured ICAO codes.
 
-    return configured_airports()
+    Deliberately still `list[str]`. Tests monkeypatch this with a bare list, so
+    widening the return type to carry metadata would break every fixture that
+    uses it -- richer identity lives in `airport_metadata()` instead.
+    """
+    return list(airport_metadata())
 
 
 def _require_airport(icao: str) -> str:
@@ -112,10 +128,24 @@ def list_airports() -> list[AirportSummary]:
         "FROM airport_interval_15m GROUP BY airport_icao ORDER BY airport_icao"
     )
     available = {str(r["airport_icao"]): sorted(r["days"]) for r in rows}
-    return [
-        AirportSummary(airport_icao=code, days_available=available.get(code, []))
-        for code in _known_airports()
-    ]
+    meta = airport_metadata()
+    out: list[AirportSummary] = []
+    for code in _known_airports():
+        m = meta.get(code)
+        out.append(
+            AirportSummary(
+                airport_icao=code,
+                name=m.name if m else None,
+                municipality=m.municipality if m else None,
+                iso_country=m.iso_country if m else None,
+                iata=m.iata if m else None,
+                flag=m.flag if m else None,
+                latitude=m.latitude if m else None,
+                longitude=m.longitude if m else None,
+                days_available=available.get(code, []),
+            )
+        )
+    return out
 
 
 @app.get("/v1/airports/{icao}/intervals", response_model=AirportTimeline)
@@ -198,6 +228,154 @@ def flight_trajectory(leg_id: str) -> Trajectory:
         f"AND event_time <= '{leg['last_seen']:%Y-%m-%d %H:%M:%S}' ORDER BY event_time"
     )
     return shaping.trajectory(leg, points, _now())
+
+
+@app.get("/v1/airports/{icao}/arrivals", response_model=ArrivalList)
+def airport_arrivals(
+    icao: str,
+    day: Annotated[date, Query(description="UTC day, YYYY-MM-DD")],
+    limit: Annotated[int, Query(ge=1, le=2000, description="Maximum arrivals returned")] = 500,
+) -> ArrivalList:
+    """Landings at an airport on one day, with their leg ids.
+
+    This is what makes the Airport screen navigable: until now a user had to
+    paste a UUID by hand because nothing exposed the link between an airport's
+    traffic and the legs that produced it.
+
+    One row per touchdown, INCLUDING landings with no usable transit -- those
+    carry `asma_status` explaining why and nulls for the timings, because a
+    shortfall between "arrivals" and "arrivals in this list" would invite the
+    reader to guess the flattering explanation.
+    """
+    code = _require_airport(icao)
+    rows = _rows(
+        "SELECT toString(e.leg_id) AS leg_id, l.icao24 AS icao24, "
+        "l.callsign_mode AS callsign, e.event_time AS touchdown_time, "
+        "e.detection_method, e.confidence, e.runway_ident, e.runway_physical, "
+        "e.runway_reason, a.status AS asma_status, a.transit_s, "
+        "a.additional_asma_s, a.entry_sector "
+        "FROM flight_event e FINAL "
+        "INNER JOIN (SELECT toString(leg_id) AS lid, icao24, callsign_mode "
+        "FROM flight_leg FINAL) l ON toString(e.leg_id) = l.lid "
+        "LEFT JOIN (SELECT toString(leg_id) AS lid, status, transit_s, "
+        "additional_asma_s, entry_sector FROM arrival_asma FINAL) a "
+        "ON toString(e.leg_id) = a.lid "
+        f"WHERE e.event_type = 'touchdown' AND e.airport_icao = '{code}' "
+        f"AND toDate(e.event_time) = '{day}' "
+        f"ORDER BY e.event_time LIMIT {int(limit) + 1}"
+    )
+    return shaping.arrivals(code, day, rows, int(limit), _now())
+
+
+@app.get("/v1/airports/{icao}/runways", response_model=AirportRunways)
+def airport_runways(icao: str) -> AirportRunways:
+    """Runway geometry for the airport-layout diagram.
+
+    NOT from ClickHouse. This reads the pinned OurAirports reference snapshot,
+    and the response says so in its own provenance rather than inheriting the
+    warehouse default.
+    """
+    from airops.reference.runways import load_runways
+
+    code = _require_airport(icao)
+    meta = airport_metadata()[code]
+    runways = load_runways([code]).get(code, [])
+    rows = [
+        {
+            "physical_ident": r.physical_ident,
+            "le_ident": r.le_ident,
+            "he_ident": r.he_ident,
+            "le_latitude": r.le_lat,
+            "le_longitude": r.le_lon,
+            "he_latitude": r.he_lat,
+            "he_longitude": r.he_lon,
+            "le_heading_deg": r.le_heading_deg,
+            "he_heading_deg": r.he_heading_deg,
+            "length_m": r.length_m,
+        }
+        for r in runways
+    ]
+    return shaping.airport_runways(code, meta.latitude, meta.longitude, rows, _now())
+
+
+# A search term is free text from a URL, and this API's standing invariant is
+# that no free text reaches the database. The pattern below is the gate: it
+# admits only what an ICAO code, a callsign or a UUID can contain, so anything
+# that survives it is already safe to compare against a column.
+_SEARCH_SAFE = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+
+
+@app.get("/v1/search", response_model=SearchResults)
+def search(
+    q: Annotated[str, Query(description="Callsign, ICAO code or leg UUID")],
+) -> SearchResults:
+    """Resolve a term to somewhere worth navigating.
+
+    Deliberately narrow: an airport code, a callsign, or a leg id. It does not
+    pretend to be a free-text index over the corpus, because there is no such
+    index and offering one would be a promise the data cannot keep.
+    """
+    term = q.strip()
+    if not term or not _SEARCH_SAFE.match(term):
+        return shaping.search_results(term, [])
+
+    hits: list[SearchHit] = []
+    meta = airport_metadata()
+    upper = term.upper()
+
+    for code, m in meta.items():
+        if upper in (code, (m.iata or "").upper()) or upper in m.name.upper():
+            hits.append(
+                SearchHit(
+                    kind="airport",
+                    label=f"{code} — {m.name}",
+                    sublabel=m.municipality,
+                    screen="airport",
+                    params={"airport": code},
+                )
+            )
+
+    try:
+        leg = _leg(term)
+    except HTTPException:
+        leg = ""
+    if leg:
+        rows = _rows(
+            "SELECT toString(leg_id) AS leg_id, callsign_mode, icao24 "
+            f"FROM flight_leg FINAL WHERE toString(leg_id) = '{leg}' LIMIT 1"
+        )
+        for r in rows:
+            hits.append(
+                SearchHit(
+                    kind="flight",
+                    label=str(r["callsign_mode"] or r["icao24"]),
+                    sublabel=str(r["leg_id"]),
+                    screen="flight",
+                    params={"leg_id": str(r["leg_id"])},
+                )
+            )
+
+    # Callsign lookup. The term is already constrained to the safe alphabet.
+    rows = _rows(
+        "SELECT toString(e.leg_id) AS leg_id, l.callsign_mode AS callsign, "
+        "e.airport_icao, e.event_time FROM flight_event e FINAL "
+        "INNER JOIN (SELECT toString(leg_id) AS lid, callsign_mode FROM flight_leg FINAL) l "
+        "ON toString(e.leg_id) = l.lid "
+        f"WHERE e.event_type = 'touchdown' AND upper(l.callsign_mode) LIKE '{upper}%' "
+        "ORDER BY e.event_time LIMIT 8"
+    )
+    for r in rows:
+        when = str(r["event_time"])[:16].replace("T", " ")
+        hits.append(
+            SearchHit(
+                kind="flight",
+                label=str(r["callsign"]),
+                sublabel=f"{r['airport_icao']} · {when}",
+                screen="flight",
+                params={"leg_id": str(r["leg_id"])},
+            )
+        )
+    return shaping.search_results(term, hits[:12])
 
 
 @app.get("/v1/validation/summary", response_model=ValidationSummary)

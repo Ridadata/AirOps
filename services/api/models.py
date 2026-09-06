@@ -29,14 +29,21 @@ class Provenance(BaseModel):
 
     # Plain default rather than Field(...): mypy reads a positional Field default
     # as an unannotated call and then demands the argument at every call site.
+    #
+    # NOT always "clickhouse". Runway geometry is read from the pinned
+    # OurAirports snapshot, and a response that inherited this default would
+    # make a false traceability claim -- the exact failure this field exists to
+    # prevent. Reference responses set it explicitly.
     source: str = "clickhouse"
     """System of record for these values."""
     method_versions: dict[str, str] = Field(
         default_factory=dict, description="Algorithm version per producing stage."
     )
-    reference_corpus_version: str | None = Field(
-        None, description="Calibration corpus behind any additional-ASMA figure."
-    )
+    # Plain default, for the same reason as `source` above: mypy reads a
+    # positional Field default as an unannotated call and then demands the
+    # argument at every construction site.
+    reference_corpus_version: str | None = None
+    """Calibration corpus behind any additional-ASMA figure."""
     generated_at: datetime
 
 
@@ -115,9 +122,103 @@ class AirportState(BaseModel):
 
 
 class AirportSummary(BaseModel):
+    """Identity plus the days a timeline exists for.
+
+    `name` was declared here from the start and never populated -- every airport
+    rendered as a bare ICAO code. It is filled now, alongside the city, country
+    and IATA code that make an airport recognisable to a human.
+    """
+
     airport_icao: str
     name: str | None = None
+    municipality: str | None = None
+    iso_country: str | None = None
+    iata: str | None = None
+    # Regional-indicator characters, not an image: no asset, no request, and it
+    # degrades to the two-letter code on fonts without the glyph.
+    flag: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     days_available: list[date]
+
+
+class RunwayGeometry(BaseModel):
+    """One physical strip, both thresholds, as published by OurAirports."""
+
+    physical_ident: str
+    le_ident: str
+    he_ident: str
+    le_latitude: float
+    le_longitude: float
+    he_latitude: float
+    he_longitude: float
+    le_heading_deg: float
+    he_heading_deg: float
+    length_m: float
+
+
+class AirportRunways(BaseModel):
+    """Real geometry for the airport-layout diagram.
+
+    NOTE the provenance on this response is NOT ClickHouse -- see `Provenance`.
+    The geometry comes from the pinned OurAirports snapshot, and saying
+    otherwise would be a false traceability claim in the one place this project
+    cannot afford one.
+    """
+
+    airport_icao: str
+    latitude: float
+    longitude: float
+    runways: list[RunwayGeometry]
+    provenance: Provenance
+
+
+class ArrivalSummary(BaseModel):
+    """One landing, enough to list it and link to its detail page."""
+
+    leg_id: str
+    icao24: str
+    callsign: str | None = None
+    touchdown_time: datetime
+    detection_method: str | None = None
+    confidence: float | None = None
+
+    # Null means the assigner ABSTAINED -- a result, not missing data. The
+    # reason travels with it so a table can say why.
+    runway_ident: str | None = None
+    runway_physical: str | None = None
+    runway_reason: str | None = None
+
+    # Null when the arrival produced no usable transit; `asma_status` says why.
+    asma_status: str | None = None
+    transit_s: float | None = None
+    additional_asma_s: float | None = None
+    entry_sector: int | None = None
+
+
+class ArrivalList(BaseModel):
+    airport_icao: str
+    day: date
+    arrivals: list[ArrivalSummary]
+    returned: int
+    limit: int
+    truncated: bool
+    provenance: Provenance
+
+
+class SearchHit(BaseModel):
+    """A resolved search result, carrying the parameters to navigate to it."""
+
+    kind: str
+    label: str
+    sublabel: str | None = None
+    screen: str
+    params: dict[str, str]
+
+
+class SearchResults(BaseModel):
+    query: str
+    hits: list[SearchHit]
 
 
 class FlightEvent(BaseModel):

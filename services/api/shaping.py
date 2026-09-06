@@ -14,13 +14,19 @@ from datetime import datetime
 from typing import Any
 
 from services.api.models import (
+    AirportRunways,
     AirportState,
     AirportTimeline,
+    ArrivalList,
+    ArrivalSummary,
     AsmaSummary,
     FlightDetail,
     FlightEvent,
     Interval,
     Provenance,
+    RunwayGeometry,
+    SearchHit,
+    SearchResults,
     TimelineTotals,
     Trajectory,
     TrajectoryPoint,
@@ -306,3 +312,108 @@ def validation_summary(rows: list[Row], generated_at: datetime) -> ValidationSum
         caveats=VALIDATION_CAVEATS,
         provenance=provenance(generated_at),
     )
+
+
+# --- arrivals, runways, search ----------------------------------------------
+
+# Reference geometry does not come from the warehouse. Stating so is not
+# pedantry: a response claiming ClickHouse provenance for a CSV would be exactly
+# the kind of untraceable assertion this project exists to avoid.
+REFERENCE_SOURCE = "ourairports-snapshot"
+
+
+def arrival_from_row(row: Row) -> ArrivalSummary:
+    """One landing.
+
+    Runway fields go through `_text`, so the empty string that storage uses for
+    "the assigner abstained" becomes null here, with `runway_reason` carrying
+    the explanation. A blank cell in a table looks like a bug; an explicit
+    abstention looks like a decision, which is what it is.
+    """
+    return ArrivalSummary(
+        leg_id=str(row["leg_id"]),
+        icao24=str(row["icao24"]),
+        callsign=_text(row.get("callsign")),
+        touchdown_time=row["touchdown_time"],
+        detection_method=_text(row.get("detection_method")),
+        confidence=_float(row.get("confidence")),
+        runway_ident=_text(row.get("runway_ident")),
+        runway_physical=_text(row.get("runway_physical")),
+        runway_reason=_text(row.get("runway_reason")),
+        asma_status=_text(row.get("asma_status")),
+        transit_s=_float(row.get("transit_s")),
+        additional_asma_s=_float(row.get("additional_asma_s")),
+        entry_sector=_int(row.get("entry_sector")),
+    )
+
+
+def arrivals(
+    airport_icao: str,
+    day: Any,
+    rows: list[Row],
+    limit: int,
+    generated_at: datetime,
+) -> ArrivalList:
+    """A day's landings, newest query first.
+
+    `truncated` is explicit rather than left for the client to infer from a row
+    count that happens to equal the limit -- a silently clipped list is how a
+    table starts under-reporting an airport.
+    """
+    items = [arrival_from_row(r) for r in rows[:limit]]
+    return ArrivalList(
+        airport_icao=airport_icao,
+        day=day,
+        arrivals=items,
+        returned=len(items),
+        limit=limit,
+        truncated=len(rows) > limit,
+        provenance=provenance(
+            generated_at, {"touchdown": "touchdown-v1", "asma": "asma-transit-v1"}
+        ),
+    )
+
+
+def runway_from_row(row: Row) -> RunwayGeometry:
+    return RunwayGeometry(
+        physical_ident=str(row["physical_ident"]),
+        le_ident=str(row["le_ident"]),
+        he_ident=str(row["he_ident"]),
+        le_latitude=float(row["le_latitude"]),
+        le_longitude=float(row["le_longitude"]),
+        he_latitude=float(row["he_latitude"]),
+        he_longitude=float(row["he_longitude"]),
+        le_heading_deg=float(row["le_heading_deg"]),
+        he_heading_deg=float(row["he_heading_deg"]),
+        length_m=float(row["length_m"]),
+    )
+
+
+def airport_runways(
+    airport_icao: str,
+    latitude: float,
+    longitude: float,
+    rows: list[Row],
+    generated_at: datetime,
+) -> AirportRunways:
+    """Runway geometry, with honest provenance.
+
+    The source is overridden to the reference snapshot. Every other endpoint in
+    this API really is reading ClickHouse; this one is not, and the difference
+    is visible in the response rather than only in a docstring.
+    """
+    return AirportRunways(
+        airport_icao=airport_icao,
+        latitude=latitude,
+        longitude=longitude,
+        runways=[runway_from_row(r) for r in rows],
+        provenance=Provenance(
+            source=REFERENCE_SOURCE,
+            method_versions={"reference": "ourairports"},
+            generated_at=generated_at,
+        ),
+    )
+
+
+def search_results(query: str, hits: list[SearchHit]) -> SearchResults:
+    return SearchResults(query=query, hits=hits)
