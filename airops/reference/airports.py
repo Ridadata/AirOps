@@ -24,7 +24,7 @@ from pathlib import Path
 
 import polars as pl
 
-from airops.reference.runways import AIRPORTS_CSV, FT_TO_M
+from airops.reference.runways import FT_TO_M, airports_csv
 
 CONFIG_PATH = Path("config/airports.toml")
 
@@ -68,14 +68,14 @@ def _config(config_path: str = str(CONFIG_PATH)) -> tuple[dict[str, object], ...
 
 
 @lru_cache(maxsize=1)
-def _ourairports(airports_csv: str = str(AIRPORTS_CSV)) -> dict[str, dict[str, object]]:
+def _ourairports(csv_path: str | None = None) -> dict[str, dict[str, object]]:
     """Identity columns from the OurAirports snapshot, keyed by ICAO.
 
     Returns an empty mapping when the snapshot is absent rather than raising:
     the config already carries a usable name, so a missing reference file should
     degrade the UI's labelling, not break the API.
     """
-    path = Path(airports_csv)
+    path = Path(csv_path) if csv_path else airports_csv()
     if not path.exists():
         return {}
     idents = [str(a["icao"]) for a in _config()]

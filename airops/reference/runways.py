@@ -6,6 +6,7 @@ Reference-data loading, so it lives outside `airops.core` -- core takes
 
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 
@@ -13,12 +14,29 @@ import polars as pl
 
 from airops.core.runway import Runway
 
-RUNWAYS_CSV = Path("data/raw/ourairports/runways.csv")
-AIRPORTS_CSV = Path("data/raw/ourairports/airports.csv")
+# Overridable so tests can point at a small committed fixture instead of the
+# 16 MB snapshot, which is gitignored and therefore absent in CI. Resolved at
+# CALL time: a default bound at import time cannot be redirected.
+REFERENCE_DIR_ENV = "AIROPS_REFERENCE_DIR"
+DEFAULT_REFERENCE_DIR = Path("data/raw/ourairports")
+
+
+def reference_dir() -> Path:
+    return Path(os.environ.get(REFERENCE_DIR_ENV) or DEFAULT_REFERENCE_DIR)
+
+
+def runways_csv() -> Path:
+    return reference_dir() / "runways.csv"
+
+
+def airports_csv() -> Path:
+    return reference_dir() / "airports.csv"
+
+
 FT_TO_M = 0.3048
 
 
-def load_runways(airports: list[str], runways_csv: Path = RUNWAYS_CSV) -> dict[str, list[Runway]]:
+def load_runways(airports: list[str], csv_path: Path | None = None) -> dict[str, list[Runway]]:
     """Runways for the given airports, keyed by ICAO.
 
     Runways missing either threshold coordinate are skipped: without both ends
@@ -27,7 +45,7 @@ def load_runways(airports: list[str], runways_csv: Path = RUNWAYS_CSV) -> dict[s
     thresholds, so nothing is currently lost -- the guard is for the day that
     changes.
     """
-    df = pl.read_csv(runways_csv, infer_schema_length=None)
+    df = pl.read_csv(csv_path or runways_csv(), infer_schema_length=None)
     df = df.filter(
         pl.col("airport_ident").is_in(airports)
         & pl.col("le_latitude_deg").is_not_null()
@@ -69,7 +87,7 @@ def load_runways(airports: list[str], runways_csv: Path = RUNWAYS_CSV) -> dict[s
 
 
 def load_airport_positions(
-    airports: list[str], airports_csv: Path = AIRPORTS_CSV
+    airports: list[str], csv_path: Path | None = None
 ) -> dict[str, tuple[float, float, float]]:
     """(lat, lon, elevation_m) per airport reference point.
 
@@ -77,7 +95,9 @@ def load_airport_positions(
     decide which airport a landing belongs to -- see
     `core.runway.airport_of_nearest_runway`.
     """
-    df = pl.read_csv(airports_csv, infer_schema_length=None).filter(pl.col("ident").is_in(airports))
+    df = pl.read_csv(csv_path or airports_csv(), infer_schema_length=None).filter(
+        pl.col("ident").is_in(airports)
+    )
     out: dict[str, tuple[float, float, float]] = {}
     for r in df.iter_rows(named=True):
         elev_ft = r["elevation_ft"]
