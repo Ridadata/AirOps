@@ -23,9 +23,11 @@ from pathlib import Path
 import polars as pl
 import pyarrow as pa
 
+from airops.adapters.opensky_collector import collect
+from airops.adapters.opensky_live import OpenSkyLiveAdapter
 from airops.adapters.opensky_sample import OpenSkySampleAdapter
 from airops.cli import day2, day3, metrics
-from airops.contracts.adapter import BoundingBox
+from airops.contracts.adapter import BoundingBox, SourceAdapter
 from airops.contracts.arrow_schema import CANONICAL_SCHEMA, QUARANTINE_SCHEMA
 from airops.storage import clickhouse as ch
 
@@ -49,18 +51,53 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect_live(args: argparse.Namespace) -> int:
+    """Poll the live feed onto disk, then report what was actually collected.
+
+    Prints the MEASURED completeness rather than assuming the run went well. A
+    partial collection is a normal outcome for a live feed and the number is the
+    point -- it is what any later claim about live coverage has to rest on.
+    """
+    stats = collect(
+        load_bbox(),
+        root=Path(args.root),
+        duration_s=args.duration,
+        interval_s=args.interval,
+    )
+    completeness = stats.completeness
+    print(f"polls:        {stats.polls_succeeded}/{stats.polls_attempted}")
+    print(f"states:       {stats.states_written:,}")
+    # Absence is not zero: a run that attempted nothing has no ratio to report.
+    print(
+        "completeness: "
+        + ("not measured (no polls attempted)" if completeness is None else f"{completeness:.1%}")
+    )
+    if stats.failures:
+        print("failures:     " + ", ".join(f"{k}={v}" for k, v in sorted(stats.failures.items())))
+    return 0
+
+
 def cmd_ingest(args: argparse.Namespace) -> int:
     day = date.fromisoformat(args.day)
     bbox = load_bbox()
-    adapter = OpenSkySampleAdapter()
+
+    # The only place in the pipeline that knows which source this is. Everything
+    # after this line consumes CANONICAL_SCHEMA batches and cannot tell the two
+    # apart -- that is ADR-015/016, and tests/unit/test_source_equivalence.py is
+    # what holds it to account.
+    adapter: SourceAdapter
+    if args.source == "opensky-live":
+        adapter = OpenSkyLiveAdapter()
+        hint = f"airops collect-live --duration 3600 (writes segments for {day})"
+    else:
+        adapter = OpenSkySampleAdapter()
+        hint = f"scripts/fetch_day.sh {day}"
 
     files = adapter.local_files(day)
     if not files:
-        print(
-            f"no local archives for {day}. Fetch first: scripts/fetch_day.sh {day}", file=sys.stderr
-        )
+        print(f"no local {args.source} artefacts for {day}. Fetch first: {hint}", file=sys.stderr)
         return 1
-    print(f"{day}: {len(files)} archive file(s)")
+    print(f"{day}: {len(files)} {args.source} file(s)")
 
     client = ch.connect()
 
@@ -214,7 +251,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("migrate", help="apply ClickHouse migrations").set_defaults(func=cmd_migrate)
 
     pi = sub.add_parser("ingest", help="archive -> canonical -> ClickHouse (idempotent)")
-    pi.add_argument("--source", default="opensky-sample", choices=["opensky-sample"])
+    pi.add_argument(
+        "--source", default="opensky-sample", choices=["opensky-sample", "opensky-live"]
+    )
     pi.add_argument("--day", required=True, help="YYYY-MM-DD")
     pi.add_argument("--skip-quarantine", action="store_true", help="do not write quarantine rows")
     pi.set_defaults(func=cmd_ingest)
@@ -227,6 +266,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     pc.add_argument("--out", default="docs/measurements/opdi_census.csv")
     pc.set_defaults(func=cmd_opdi_census)
+
+    pl_ = sub.add_parser("collect-live", help="poll the OpenSky live feed into NDJSON segments")
+    pl_.add_argument("--duration", type=float, default=3600.0, help="seconds to collect")
+    pl_.add_argument("--interval", type=float, default=10.0, help="seconds between polls")
+    pl_.add_argument("--root", default="data/raw/opensky_live")
+    pl_.set_defaults(func=cmd_collect_live)
 
     day2.register(sub)
     day3.register(sub)

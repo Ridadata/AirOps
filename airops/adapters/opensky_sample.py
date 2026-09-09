@@ -34,29 +34,10 @@ import polars as pl
 import pyarrow as pa
 import pyarrow.csv as pacsv
 
+from airops.adapters.normalise import to_canonical
 from airops.contracts.adapter import BoundingBox, ParseStats
 from airops.contracts.arrow_schema import CANONICAL_SCHEMA, QUARANTINE_SCHEMA
 from airops.contracts.models import Source
-
-# Columns as they appear in the archive CSV, in order.
-RAW_COLUMNS = [
-    "time",
-    "icao24",
-    "lat",
-    "lon",
-    "velocity",
-    "heading",
-    "vertrate",
-    "callsign",
-    "onground",
-    "alert",
-    "spi",
-    "squawk",
-    "baroaltitude",
-    "geoaltitude",
-    "lastposupdate",
-    "lastcontact",
-]
 
 # Read everything we care about as strings and convert explicitly. Arrow's type
 # inference would guess bool for "True"/"False" and int for squawk; both guesses
@@ -165,130 +146,20 @@ class OpenSkySampleAdapter:
     def _to_canonical(
         self, raw: pl.DataFrame, bbox: BoundingBox, source_file: str, ingested_at: datetime
     ) -> tuple[pl.DataFrame, pl.DataFrame, int, int, dict[str, int]]:
-        """Normalise one raw batch. Returns (canonical, quarantined, n_bbox_filtered,
-        n_quarantined, reasons).
+        """Delegate to the shared projection -- see airops/adapters/normalise.py.
 
-        Order matters: bbox filtering comes FIRST because it discards ~97% of rows,
-        and there is no point validating rows we are about to throw away. Rows
-        outside the bbox are 'filtered', not 'quarantined' -- they are valid data
-        that is simply out of scope, and conflating the two would make the
-        quarantine table meaningless.
+        The archive contributes one thing the live path cannot: the day for
+        quarantined rows comes from the FILENAME, because a row is often
+        quarantined precisely for having no usable timestamp of its own.
         """
-        n_in = raw.height
-
-        # 1. bbox filter (cheap, discards ~97%). Rows with null position cannot be
-        #    bbox-tested; they are quarantined below rather than silently dropped.
-        has_pos = raw["lat"].is_not_null() & raw["lon"].is_not_null()
-        in_bbox = (
-            has_pos
-            & (raw["lat"] >= bbox.lat_min)
-            & (raw["lat"] <= bbox.lat_max)
-            & (raw["lon"] >= bbox.lon_min)
-            & (raw["lon"] <= bbox.lon_max)
+        return to_canonical(
+            raw,
+            bbox,
+            source_file,
+            ingested_at,
+            self.source.value,
+            _day_from_filename(source_file),
         )
-        # Out-of-scope = has a position, but not ours.
-        n_bbox_filtered = int((has_pos & ~in_bbox).sum())
-        candidate = raw.filter(in_bbox | ~has_pos)
-
-        # 2. quarantine rows that cannot become a valid canonical observation.
-        reasons: dict[str, int] = {}
-        bad_pos = candidate["lat"].is_null() | candidate["lon"].is_null()
-        # event_time comes from lastposupdate; without it we do not know WHEN the
-        # position was valid, and the whole record is untrustworthy (7.7% of rows).
-        bad_time = candidate["lastposupdate"].is_null()
-        bad_icao = candidate["icao24"].is_null() | ~candidate["icao24"].str.contains(
-            r"^[0-9a-f]{6}$"
-        )
-        bad_ground = ~candidate["onground"].is_in(["True", "False"])
-
-        quarantine_mask = bad_pos | bad_time | bad_icao | bad_ground
-
-        # Reasons are assigned by PRIORITY so each quarantined row is counted
-        # exactly once and the dict sums to rows_quarantined. Counting the masks
-        # independently double-counts rows that fail several checks (in this
-        # corpus a null position always also has a null lastposupdate), which
-        # makes the numbers impossible to reconcile.
-        remaining = quarantine_mask
-        for label, mask in (
-            ("null_lastposupdate", bad_time),
-            ("null_position", bad_pos),
-            ("invalid_icao24", bad_icao),
-            ("invalid_onground", bad_ground),
-        ):
-            hit = remaining & mask
-            c = int(hit.sum())
-            if c:
-                reasons[label] = c
-            remaining = remaining & ~mask
-
-        quarantined = candidate.filter(quarantine_mask)
-        good = candidate.filter(~quarantine_mask)
-
-        # Build the quarantine frame with a select on the quarantined rows themselves.
-        # Reason is assigned by priority: a row missing lastposupdate is reported as
-        # that, even if it also has a null position, so the counts stay interpretable.
-        if quarantined.height:
-            q_df = quarantined.select(
-                pl.lit(_day_from_filename(source_file)).alias("day"),
-                pl.lit(source_file).alias("source_file"),
-                pl.lit(None, dtype=pl.Int64).alias("line_no"),
-                pl.when(pl.col("lastposupdate").is_null())
-                .then(pl.lit("null_lastposupdate"))
-                .when(pl.col("lat").is_null() | pl.col("lon").is_null())
-                .then(pl.lit("null_position"))
-                .when(~pl.col("onground").is_in(["True", "False"]))
-                .then(pl.lit("invalid_onground"))
-                .otherwise(pl.lit("invalid_icao24"))
-                .alias("reason"),
-                pl.concat_str(
-                    [pl.col(c).cast(pl.Utf8).fill_null("") for c in RAW_COLUMNS], separator=","
-                ).alias("raw_row"),
-                pl.lit(ingested_at).cast(pl.Datetime("ms", "UTC")).alias("ingested_at"),
-            )
-        else:
-            q_df = pl.DataFrame(
-                schema={
-                    "day": pl.Date,
-                    "source_file": pl.Utf8,
-                    "line_no": pl.Int64,
-                    "reason": pl.Utf8,
-                    "raw_row": pl.Utf8,
-                    "ingested_at": pl.Datetime("ms", "UTC"),
-                }
-            )
-
-        # 3. normalise the survivors into the canonical shape.
-        canonical = good.select(
-            pl.col("icao24"),
-            # 8-char space-padded in the archive; empty becomes NULL.
-            pl.col("callsign").str.strip_chars().replace("", None).alias("callsign"),
-            pl.col("squawk").str.strip_chars().replace("", None).alias("squawk"),
-            # THE canonical clock: when the position was valid.
-            (pl.col("lastposupdate") * 1000)
-            .cast(pl.Int64)
-            .cast(pl.Datetime("ms", "UTC"))
-            .alias("event_time"),
-            # When OpenSky published the state vector (10 s bucket).
-            (pl.col("time") * 1000)
-            .cast(pl.Int64)
-            .cast(pl.Datetime("ms", "UTC"))
-            .alias("observed_at"),
-            pl.lit(ingested_at).cast(pl.Datetime("ms", "UTC")).alias("ingested_at"),
-            pl.col("lat").alias("latitude"),
-            pl.col("lon").alias("longitude"),
-            pl.col("baroaltitude").cast(pl.Float32).alias("baro_altitude_m"),
-            pl.col("geoaltitude").cast(pl.Float32).alias("geo_altitude_m"),
-            (pl.col("onground") == "True").alias("on_ground"),
-            pl.col("velocity").cast(pl.Float32).alias("velocity_ms"),
-            # OpenSky calls this "heading"; its own README says it is track angle.
-            pl.col("heading").cast(pl.Float32).alias("true_track_deg"),
-            pl.col("vertrate").cast(pl.Float32).alias("vertical_rate_ms"),
-            pl.lit(self.source.value).alias("source"),
-            pl.lit(source_file).alias("source_file"),
-        )
-
-        assert canonical.height + quarantined.height + n_bbox_filtered == n_in
-        return canonical, q_df, n_bbox_filtered, quarantined.height, reasons
 
     # -- public ------------------------------------------------------------
 

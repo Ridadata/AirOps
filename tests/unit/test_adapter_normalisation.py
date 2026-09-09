@@ -13,7 +13,8 @@ from datetime import UTC, datetime
 import polars as pl
 import pytest
 
-from airops.adapters.opensky_sample import RAW_COLUMNS, OpenSkySampleAdapter, _day_from_filename
+from airops.adapters.normalise import RAW_COLUMNS
+from airops.adapters.opensky_sample import OpenSkySampleAdapter, _day_from_filename
 from airops.contracts.adapter import BoundingBox, ParseStats
 
 BBOX = BoundingBox(lat_min=49.5, lat_max=54.5, lon_min=3.25, lon_max=8.25)
