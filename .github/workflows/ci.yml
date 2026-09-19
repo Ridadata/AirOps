@@ -1,6 +1,11 @@
 # CI reflects what exists TODAY. No Terraform scan, no container scan, no dbt
-# build, no integration services -- those components do not exist yet, and a
-# workflow that references them would be aspiration, not verification.
+# build -- those components do not exist yet, and a workflow that references
+# them would be aspiration, not verification.
+#
+# Integration services DO exist now, so there is a second job for them. Tests
+# that run only on the machine that wrote them are tests nobody runs; this
+# project has already been bitten once by a suite that was green locally and
+# red in CI, and the fix was to make CI run it, not to lower the bar.
 #
 # Actions are pinned to commit SHAs, not tags. A tag is mutable: whoever controls
 # the action repository can repoint v7 at different code, and this workflow holds
@@ -64,3 +69,45 @@ jobs:
       - name: tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pytest tests/unit -q
+
+  # Separate job, not extra steps: these need a database and spawn processes, so
+  # a failure here means something different from a unit failure and should be
+  # readable as such. It does not gate the fast job.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8-alpine
+        ports: ["8123:8123"]
+        env:
+          CLICKHOUSE_DB: airops
+          CLICKHOUSE_USER: airops
+          CLICKHOUSE_PASSWORD: airops
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        # Same probe as docker-compose, and 127.0.0.1 for the same reason: the
+        # container listens on IPv4 only, and `localhost` resolves to ::1 first.
+        options: >-
+          --health-cmd "wget --spider -q http://127.0.0.1:8123/ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      # The schema has to exist before anything can be idempotent about it.
+      - name: migrate
+        run: python -m airops.cli migrate
+
+      - name: integration tests
+        run: pytest tests/integration -m integration -q
