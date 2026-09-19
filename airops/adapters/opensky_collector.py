@@ -93,9 +93,16 @@ def segment_path(root: Path, moment: datetime) -> Path:
 def append_response(root: Path, moment: datetime, payload: dict[str, Any]) -> Path:
     """Append one raw response to the segment for its hour.
 
-    Opened per write and flushed immediately. A long-lived buffered handle would
-    lose whatever was still in the buffer when the process is killed, which for
-    a collector meant to run unattended is the normal way it ends.
+    THE LOSS BOUND: the file is opened, written and closed per response, so a
+    process killed at an arbitrary instant loses **at most the response in
+    flight**. Every earlier response is complete on disk and parseable.
+
+    A long-lived buffered handle would instead lose whatever was still in the
+    buffer -- which, for a collector meant to run unattended, is the normal way
+    it ends. The cost is one open() per poll, against a 10 s interval.
+
+    The bound is not a comment: tests/integration/test_collector_crash_safety.py
+    spawns this collector, SIGKILLs it, and reads back what survived.
     """
     path = segment_path(root, moment)
     path.parent.mkdir(parents=True, exist_ok=True)

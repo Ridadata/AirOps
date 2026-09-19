@@ -87,6 +87,34 @@ from here. It is asserted in
 `test_timestamp_resolution_is_the_one_documented_difference` so that a future
 fixture using fractional seconds fails with an explanation attached.
 
+## Crash safety (DoD 12)
+
+The collector's stated loss bound, from `append_response`: the segment is
+opened, written and closed per response, so a process killed at an arbitrary
+instant loses **at most the response in flight**.
+
+That is a claim about process death, so it is tested by killing a process.
+`tests/integration/test_collector_crash_safety.py` spawns the real collector
+against a local stand-in for `/states/all`, waits until at least five complete
+responses are on disk, then calls `Popen.kill()` -- `TerminateProcess` on
+Windows, `SIGKILL` on POSIX. Neither is catchable: no `atexit`, no `finally`,
+no buffer flush.
+
+Three properties are asserted after the kill:
+
+| Property | Why it matters |
+|---|---|
+| Everything flushed before the kill is still there | this is the bound |
+| The adapter parses the killed segment and the row accounting balances | a durable but unreadable artefact is worthless |
+| At most one line is unparseable, and it is the **last** | damage earlier in the file would mean the writer buffers across responses |
+
+Verified by mutation: replacing the open/close-per-write with a long-lived
+1 MiB buffered handle fails **all three** tests. Restoring it passes all three.
+
+## Reprocessing (DoD 13)
+
+Covered separately in [ingest_idempotency.md](ingest_idempotency.md).
+
 ## What this does not establish
 
 - **Equivalent transformation is not equivalent coverage.** A 10 s poll sees

@@ -40,6 +40,9 @@ query:      ## run SQL: make query SQL="SELECT count() FROM obs_state_vector"
 test:       ## unit tests
 	$(PY) -m pytest tests/unit -q
 
+test-integration:  ## idempotency + crash safety (needs ClickHouse up)
+	$(PY) -m pytest tests/integration -m integration -q
+
 lint:       ## ruff + mypy + import boundaries
 	$(PY) -m ruff check .
 	$(PY) -m mypy airops services
