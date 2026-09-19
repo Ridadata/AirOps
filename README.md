@@ -8,130 +8,163 @@ proven correct?
 > research, non-profit education, commercial internal testing and evaluation of the data, or for government
 > purposes". Not for operational use. Not certified for anything.
 
-**Status: Day 1 of 7 complete.** Architecture: [`project_description.md`](project_description.md) ·
+> **This is a replay of archived data.** The corpus is two Mondays in June 2022. Everything below is
+> reconstructed from OpenSky ADS-B archives — **not live, not operational.**
+
+**Status: G1–G5 pass. G6 blocked, G7 in progress.** Architecture: [`project_description.md`](project_description.md) ·
 Plan: [`execution_plan_7days.md`](execution_plan_7days.md) ·
 Learning: [`docs/learning/`](docs/learning/)
+
+| Gate | | |
+|---|---|---|
+| G1 | Real historical data queryable in ClickHouse | ✅ |
+| G2 | Flight legs and trajectories reconstructed | ✅ |
+| G3 | Touchdown + ASMA entry compared against OPDI | ✅ |
+| G4 | Airport metrics over a real historical day | ✅ |
+| G5 | Live OpenSky enters the same canonical model | ✅ |
+| G6 | Cloud deploys and destroys via Terraform | ⛔ [ADR-032](docs/adr/ADR-032-cloud-provider-under-a-structural-cost-constraint.md) |
+| G7 | Every subsystem explicable without AI | ◐ |
 
 ---
 
 ## What works today
 
-Real historical OpenSky state vectors → canonical observations → ClickHouse, idempotently.
-
 ```bash
 docker compose up -d clickhouse
 python -m airops.cli migrate
-bash scripts/fetch_day.sh 2022-06-27          # ~3.5 GB, ~3 h  (see measurements below)
-python -m airops.cli ingest --day 2022-06-27  # idempotent
-python -m airops.cli query "SELECT count(), uniqExact(icao24) FROM obs_state_vector"
-python -m airops.cli opdi-census --day 2022-06-27
+bash scripts/fetch_day.sh 2022-06-27
+python -m airops.cli ingest --day 2022-06-27          # idempotent
+python -m airops.cli reconstruct --day 2022-06-27     # legs and trajectories
+python -m airops.cli detect-events --day 2022-06-27   # touchdown, ASMA entry
+python -m airops.cli compute-asma --day 2022-06-27    # transit, additional time
+python -m airops.cli validate-day3 --day 2022-06-27   # Tier A vs OPDI
+python -m airops.cli validate-tier-b1 --day 2022-06-27
+python -m airops.cli replay --airport EHAM --day 2022-06-27 --speed max
+python -m uvicorn services.api.main:app               # read API + three screens
 ```
 
 ## Measured results
 
-All figures below are **measured**, on real data, on 2026-09-01. Nothing here is estimated.
-Full detail: [`docs/measurements/`](docs/measurements/).
+All figures below are read from ClickHouse, not transcribed.
+Full detail and the SQL: [`docs/measurements/corpus_and_results.md`](docs/measurements/corpus_and_results.md).
 
-### Ingest — 2022-06-27, hours 09–15, four NW-European airports
+### Corpus
 
-| Metric | Value |
-|---|---|
-| Raw rows read | 17,732,678 |
-| Out of bounding box | 15,899,856 |
-| Quarantined (no `lastposupdate`) | 1,351,664 |
-| Duplicates removed | 67,362 (~16%) |
-| **Canonical rows in ClickHouse** | **413,796** |
-| Distinct aircraft | 1,924 |
-| Wall time | ~21 s |
-| Adapter throughput | ~1.0 M raw rows/s |
-| **Idempotency** | two runs → identical row counts and identical content checksums, both tables |
-
-### Source characteristics ([detail](docs/measurements/day1_source_inspection.md))
-
-| Metric | Value |
-|---|---|
-| OpenSky S3, single connection | 87 KB/s |
-| OpenSky S3, 6 parallel byte-ranges of one file | **375 KB/s** |
-| Archive hour, compressed / decompressed | 171 MB / 469 MB (2.73:1) |
-| Rows per archive hour (global) | 2,858,582 |
-| Rows inside our bbox | 2.94% of global |
-| Rows with no `lastposupdate` | 7.73% |
-| Duplicate rate in bbox | 16.6% |
-
-### Pydantic vs columnar ([detail](docs/measurements/pydantic_vs_arrow.md))
-
-| Approach | Throughput | Python-heap peak |
+| Day | Observations | Distinct aircraft |
 |---|---|---|
-| Pydantic, one model per row | 105,019 rows/s | 139.7 MB |
-| Columnar (Polars/Arrow) | 21,333,704 rows/s | ~0 MB |
-| **Speedup** | **203×** (with all output columns consumed) | |
+| 2022-06-20 | 1,211,528 | 3,435 |
+| 2022-06-27 | 1,214,119 | 3,290 |
+| **Total** | **2,425,647** | **4,970** |
 
-### ClickHouse `ORDER BY` — same query, same rows returned
+Reconstructed: **18,796** flight legs, **2,555** touchdowns, **2,519** ASMA ring entries.
+36 arrivals have a touchdown but no observed 40 NM crossing; their transit is stored absent, never as zero.
 
-| Table | `ORDER BY` | Granules read | Rows read | Bytes read |
-|---|---|---|---|---|
-| `obs_state_vector` | `(icao24, event_time)` | **1 / 51** | **8,192** | **16 KiB** |
-| `obs_reversed` | `(event_time, icao24)` | 51 / 51 | 413,796 | 808 KiB |
+### Tier A — touchdown timing against OPDI ([detail](docs/measurements/day3_touchdown_validation.md))
 
-### OPDI validation population ([detail](docs/measurements/opdi_census.md))
+Agreement, not accuracy. OPDI derives from the same OpenSky feed this project ingests, so common-mode
+error moves both together and this is an upper bound on correctness.
 
-| airport | arrivals | eligible touchdowns | coverage |
+| Metric | 2022-06-20 | 2022-06-27 |
+|---|---|---|
+| OPDI eligible | 1,198 | 1,384 |
+| **Matched** | **1,071** | **1,232** |
+| Median Δt | +4.3 s | +4.5 s |
+| p95 \|Δt\| | 19.2 s | 19.3 s |
+| Within 30 s | 99.4% | 99.3% |
+
+Both days pass, on thresholds unchanged from pre-registration.
+
+### Runway — physical strip
+
+| Day | Strip agreement | Evaluated | Abstained |
 |---|---|---|---|
-| EHAM | 646 | 618 | 95.7% |
-| EBBR | 276 | 270 | 97.8% |
-| EDDL | 258 | 240 | 93.0% |
-| EDDK | 227 | 152 | 67.0% |
-| **total** | **1,407** | **1,280** | **91.0%** |
+| 2022-06-20 | 96.2% | 1,065 | 40 |
+| 2022-06-27 | 98.3% | 1,229 | 19 |
 
-**40 NM crossing events: 0.** OPDI v002 has no distance-ring event, so ASMA entry has no external
+OPDI's label names the physical strip, so 18R and 36L are indistinguishable to the comparison.
+**Runway direction is not externally validated**, and nothing here claims it is.
+
+### Tier B1 — arrival counts against EUROCONTROL ([detail](docs/measurements/tier_b1_arrival_counts.md))
+
+Pre-registered band: ratio within [0.85, 1.05].
+
+| Day | Airports inside band | Median ratio | Verdict |
+|---|---|---|---|
+| 2022-06-20 | 3 of 4 | 0.9827 | **FAIL** |
+| 2022-06-27 | 4 of 4 | 0.9829 | PASS |
+
+**One of the two days fails**, on EDDK at 0.8431. The threshold was fixed before the second day was
+measured and has not been moved since. A gate adjusted after seeing the result is not a gate.
+
+### Live path ([detail](docs/measurements/live_path_equivalence.md))
+
+Historical archives and the live REST feed run through one shared normaliser and are required to produce
+identical canonical output — `tests/unit/test_source_equivalence.py`. Measured on the real feed:
+4 of 4 polls, 871 state vectors, 221 aircraft, 871 canonical rows, zero quarantined.
+152 of those rows carry no barometric altitude and arrive as nulls.
+
+**40 NM crossing events in OPDI: 0.** OPDI v002 has no distance-ring event, so ASMA entry has no external
 reference — see [ADR-026](docs/adr/ADR-026-opdi-touchdown-reference.md).
 
 ---
 
 ## Architecture in one paragraph
 
-Historical archives and (later) live collection converge on a single `CanonicalObservation` model. Everything
-downstream is forbidden from knowing which source a row came from — enforced by an import-linter contract and,
-from Day 5, an equivalence test. The contract exists in two representations: Pydantic for definition and
-boundary validation, Arrow for bulk. Bulk work is columnar; per-flight algorithms will be plain readable
-Python. There is no orchestrator: each stage is a partition-scoped CLI command that writes a `run_ledger` row,
-and idempotency comes from deterministic partition replacement, not from a scheduler.
+Historical archives and live collection converge on a single `CanonicalObservation` model. Everything
+downstream is forbidden from knowing which source a row came from — enforced by an import-linter contract
+and by an equivalence test that encodes the same observations twice and requires identical output. The
+contract exists in two representations: Pydantic for definition and boundary validation, Arrow for bulk.
+Bulk work is columnar; per-flight algorithms are plain readable Python. There is no orchestrator: each
+stage is a partition-scoped CLI command that writes a `run_ledger` row, and idempotency comes from
+deterministic partition replacement, not from a scheduler.
 
 ## Data sources
 
 | Source | Use | Licence |
 |---|---|---|
-| [OpenSky state-vector archive](https://s3.opensky-network.org/data-samples/states/) | raw observations | Non-commercial research ([LICENSE.txt](data/raw/opensky_samples/) ships in every archive) |
+| [OpenSky state-vector archive](https://s3.opensky-network.org/data-samples/states/) | raw observations | Non-commercial research |
+| [OpenSky live REST API](https://opensky-network.org/apidoc/) | live collection | Non-commercial research |
 | [OPDI v002](https://www.opdi.aero/) (EUROCONTROL PRC × OpenSky) | validation ground truth | EUROCONTROL open data |
+| [EUROCONTROL daily traffic](https://www.eurocontrol.int/) | Tier B1 reference | EUROCONTROL open data |
 | [OurAirports](https://ourairports.com/data/) | airports, runway thresholds | Public domain |
-| [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | historical METAR (Day 3) | Academic/public |
+| [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | historical METAR | Academic/public |
 
 ## Repository layout
 
 ```
 airops/contracts/   CanonicalObservation + Arrow schema + adapter protocol  (FROZEN)
-airops/core/        pure algorithms, no I/O            (empty until Day 2; boundary enforced)
-airops/adapters/    the only source-aware code
+airops/core/        pure algorithms, no I/O           (infrastructure-free; boundary enforced)
+airops/adapters/    the only source-aware code        (archive, live REST, collector, METAR)
 airops/storage/     ClickHouse access, run ledger
-airops/validation/  OPDI census; Tier A harness on Day 3
-airops/cli/         migrate | ingest | opdi-census | query
+airops/validation/  OPDI census, Tier A, Tier B1, ground reference
+airops/cli/         migrate | ingest | reconstruct | detect-events | compute-asma | replay | ...
+services/api/       read-only FastAPI over ClickHouse
+services/ui/        three screens, no framework and no build step
+analytics/          dbt marts and their data tests
 migrations/         ClickHouse DDL, with engine/partition/order rationale
-scripts/            resumable parallel-range fetchers
-benchmarks/         pydantic_vs_arrow
-docs/adr/           decisions, incl. three forced by real data on Day 1
+docs/adr/           decisions, including those forced by real data
 docs/measurements/  every number quoted above
-docs/learning/      reverse-engineering checkpoints
 ```
 
 ## Development
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m pytest tests/unit -q     # 27 tests
-python -m ruff check . && python -m mypy airops && lint-imports
+python -m pytest tests/unit -q
+python -m pytest tests/integration -m integration -q   # needs ClickHouse up
+python -m ruff check . && python -m mypy airops services && lint-imports
 ```
 
-**Environment notes.** Developed on Python 3.13 (`pyproject` targets ≥3.12; CI runs 3.12). `make` is not
-installed on the dev machine, so every Makefile target is a thin wrapper over a `python -m airops.cli`
-command you can run directly. Docker Desktop on Windows needed `DOCKER_CONFIG` pointed at a credential-store-free
-config to pull public images from Git Bash.
+Test suite: **402** Python unit, **12** integration, **49** JavaScript. CI runs all three; the
+integration job brings up a ClickHouse service container.
+
+**Honesty check.** `tests/unit/test_readme_honesty.py` fails the build if this file quotes a number that
+`docs/measurements/` does not contain, uses classifier vocabulary for what is agreement, over-states what
+the runway comparison can actually see, or uses a superlative with nothing adjacent to check it. The project's core risk
+is overclaiming, and a build failure is the only form of that discipline which survives a deadline.
+
+**Environment notes.** Developed on Python 3.13 (`pyproject` targets ≥3.12; CI runs 3.12). Docker Desktop
+on Windows needed `DOCKER_CONFIG` pointed at a credential-store-free config to pull public images from Git
+Bash. TLS interception by a local security product required verifying against the OS trust store — see
+[the runbook](docs/runbooks/tls-trust-and-certificate-failures.md); disabling verification was not
+acceptable.

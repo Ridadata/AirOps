@@ -87,7 +87,23 @@ targeting a provider that has not been secured is the same mistake in a
 different file. `infrastructure/` stays empty until there is something to
 provision.
 
+## Outcome
+
+**The primary path failed.** University ID could not be confirmed, so Azure for
+Students is unavailable and Azure is out of scope for this project entirely.
+F15 remains a true statement about Azure; it is simply no longer a mechanism
+this project can use, so NFR-04 loses the guarantee it was resting on.
+
+**The pre-registered fallback is now the plan: Oracle Cloud Always Free.** A
+card is accepted for identity verification only, which the Always Free tier does
+not bill against.
+
+Writing the fallback down before it was needed is the part worth keeping. The
+decision was made against the constraint rather than against whichever provider
+looked easiest at the moment of being blocked, and the consequences below were
+agreed before there was any pressure to minimise them.
+
 ## Revisit when
 
-- Azure for Students verification succeeds → this record is superseded and G6 runs as originally planned.
 - The fallback is exercised → the OIDC consequence above must be reflected in the README's claims, not only here.
+- Terraform is written → `infrastructure/` is empty until an account exists, per the rule above.
