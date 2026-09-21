@@ -1,0 +1,22 @@
+{
+  "name": "AirOps: acquisition stopped",
+  "type": "metric alert",
+  "query": "max(last_10m):max:airops_source_freshness_seconds{*} > 300",
+  "message": "No durable observation for over 5 minutes.\n\nThis is the one that matters: a live observation not captured is gone for good, unlike the archive which can be re-fetched.\n\nCheck, in order: is the collector process alive; is OpenSky reachable; is the spool volume writable. `airops_poll_attempts_total{outcome}` distinguishes the first two from the third.\n\nSection 48.4 pre-registered this threshold.",
+  "tags": [
+    "service:airops-collector",
+    "team:airops",
+    "severity:page"
+  ],
+  "options": {
+    "thresholds": {
+      "critical": 300,
+      "warning": 120
+    },
+    "notify_no_data": true,
+    "no_data_timeframe": 10,
+    "renotify_interval": 60,
+    "require_full_window": false,
+    "evaluation_delay": 60
+  }
+}

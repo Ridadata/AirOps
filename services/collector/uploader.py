@@ -42,6 +42,7 @@ from airops.contracts.spool import (
     sealed_segments,
     segment_day_hour,
 )
+from airops.obs import metrics
 
 CHECKPOINT_NAME = "checkpoint.jsonl"
 
@@ -167,12 +168,14 @@ class Uploader:
         """
         if not is_sealed(segment):
             self.stats.record_failure("not_sealed")
+            metrics.add(metrics.upload_failures, 1, reason="not_sealed")
             return None
 
         data = segment.read_bytes()
         key = object_key(segment, data)
         digest = _sha256(data)
 
+        started = time.monotonic()
         try:
             self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
             # Read back rather than trusting the response. A PUT that returns
@@ -181,10 +184,14 @@ class Uploader:
             head = self.client.head_object(Bucket=self.bucket, Key=key)
         except Exception as exc:
             self.stats.record_failure(type(exc).__name__)
+            metrics.add(metrics.upload_attempts, 1, outcome="failure")
+            metrics.add(metrics.upload_failures, 1, reason=type(exc).__name__)
             return None
 
         if int(head.get("ContentLength", -1)) != len(data):
             self.stats.record_failure("size_mismatch")
+            metrics.add(metrics.upload_attempts, 1, outcome="failure")
+            metrics.add(metrics.upload_failures, 1, reason="size_mismatch")
             return None
 
         record = {
@@ -198,6 +205,11 @@ class Uploader:
 
         self.stats.uploaded += 1
         self.stats.bytes_uploaded += len(data)
+        # Recorded only after the checkpoint, because that is when the upload
+        # actually counts -- a PUT nobody recorded will be done again.
+        metrics.add(metrics.upload_attempts, 1, outcome="success")
+        metrics.add(metrics.upload_bytes, len(data))
+        metrics.observe(metrics.upload_duration, time.monotonic() - started)
         return record
 
     def run_once(self) -> UploadStats:

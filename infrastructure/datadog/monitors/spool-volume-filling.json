@@ -1,0 +1,20 @@
+{
+  "name": "AirOps: spool volume filling",
+  "type": "metric alert",
+  "query": "min(last_15m):min:airops_disk_free_bytes{*} < 6871947673",
+  "message": "Less than ~6.4 GiB free on the spool volume.\n\nSection 22.2 is explicit that raw is NEVER deleted to reclaim space, so this cannot be resolved by cleanup of the spool. Either uploads have stalled and the backlog is growing, or the volume needs more room.\n\nAt roughly 48 MB/day a healthy collector does not approach this; reaching it means something upstream already went wrong.",
+  "tags": [
+    "service:airops-collector",
+    "team:airops",
+    "severity:warn"
+  ],
+  "options": {
+    "thresholds": {
+      "critical": 6871947673,
+      "warning": 13743895347
+    },
+    "notify_no_data": false,
+    "renotify_interval": 240,
+    "require_full_window": false
+  }
+}

@@ -14,6 +14,13 @@ dependencies = [
     "polars>=1.44.1,<2",             # vectorised parse/filter/transform over Arrow
     "clickhouse-connect>=1.7,<2",    # ClickHouse client with Arrow insert support
     "httpx>=0.28.1,<1",              # reference/OPDI downloads
+    # Instrumentation only. The API is what application code imports; the SDK
+    # and exporter are used solely by airops/obs/export.py, and everything is a
+    # no-op unless an OTLP endpoint is configured. No vendor SDK appears here,
+    # which is the point -- the backend is a compose service, not a dependency.
+    "opentelemetry-api>=1.27,<2",
+    "opentelemetry-sdk>=1.27,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.27,<2",
     "openpyxl>=3.1,<4",              # EUROCONTROL publishes ground truth as xlsx only
     "truststore>=0.10,<1",           # verify TLS against the OS store, not a bundled CA list
     "fastapi>=0.115,<1",             # read-only query surface over ClickHouse
@@ -175,4 +182,7 @@ forbidden_modules = [
     "httpx",
     "boto3",
     "services.collector",
+    # A metric call inside a pure algorithm would make a unit test depend
+    # on a meter provider, and core has no operational state to report.
+    "airops.obs",
 ]

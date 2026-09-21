@@ -1,0 +1,335 @@
+{
+  "title": "AirOps Live Pipeline Health",
+  "description": "One screen, three questions in the order they matter: is data arriving, is it durable and leaving the host, and is it clean. Metric names come from project_description section 48. A gap in a series means NO MEASUREMENT, not zero -- gauges emit nothing when a value is unmeasurable, so an idle system and a broken one do not look alike.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "**Is data arriving?**  Acquisition gap is the honest figure: seconds that produced no observation, including time the collector was not running. Freshness rising without bound is the first sign of a stall.",
+        "background_color": "blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 1
+      },
+      "id": 1
+    },
+    {
+      "definition": {
+        "title": "Source freshness (s since last durable observation)",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "max:airops_source_freshness_seconds{*}",
+            "display_type": "line",
+            "style": {
+              "palette": "warm"
+            }
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 300",
+            "display_type": "error dashed",
+            "label": "alert: 5 min"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 1,
+        "width": 6,
+        "height": 3
+      },
+      "id": 2
+    },
+    {
+      "definition": {
+        "title": "Acquisition gap accumulated (s)",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "cumsum(sum:airops_acquisition_gap_seconds_total{*}.as_count())",
+            "display_type": "area",
+            "style": {
+              "palette": "orange"
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 1,
+        "width": 6,
+        "height": 3
+      },
+      "id": 3
+    },
+    {
+      "definition": {
+        "title": "Poll outcomes",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:airops_poll_attempts_total{*} by {outcome}.as_count()",
+            "display_type": "bars",
+            "style": {
+              "palette": "cool"
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 6,
+        "height": 3
+      },
+      "id": 4
+    },
+    {
+      "definition": {
+        "title": "Observations received",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:airops_observations_ingested_total{*}.as_count()",
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 4,
+        "width": 6,
+        "height": 3
+      },
+      "id": 5
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "**Is it durable, and is it leaving?**  Oldest pending segment is the best stall indicator: it rises without bound while counters merely go flat. Recovery truncations and CRC failures should be zero except immediately after a crash.",
+        "background_color": "purple",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false
+      },
+      "layout": {
+        "x": 0,
+        "y": 7,
+        "width": 12,
+        "height": 1
+      },
+      "id": 6
+    },
+    {
+      "definition": {
+        "title": "Oldest pending segment age (s)",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "max:airops_spool_oldest_pending_seconds{*}",
+            "display_type": "line",
+            "style": {
+              "palette": "warm"
+            }
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 900",
+            "display_type": "error dashed",
+            "label": "alert: 15 min"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 8,
+        "width": 6,
+        "height": 3
+      },
+      "id": 7
+    },
+    {
+      "definition": {
+        "title": "Segments: sealed, pending, checkpoint lag",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "max:airops_spool_sealed_segments{*}",
+            "display_type": "line"
+          },
+          {
+            "q": "max:airops_spool_pending_segments{*}",
+            "display_type": "line"
+          },
+          {
+            "q": "max:airops_checkpoint_lag_segments{*}",
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 8,
+        "width": 6,
+        "height": 3
+      },
+      "id": 8
+    },
+    {
+      "definition": {
+        "title": "Upload outcomes",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:airops_upload_attempts_total{*} by {outcome}.as_count()",
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 11,
+        "width": 4,
+        "height": 3
+      },
+      "id": 9
+    },
+    {
+      "definition": {
+        "title": "Upload latency p95 (s)",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "p95:airops_upload_duration_seconds{*}",
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 11,
+        "width": 4,
+        "height": 3
+      },
+      "id": 10
+    },
+    {
+      "definition": {
+        "title": "Spool bytes written vs uploaded",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:airops_spool_bytes_written_total{*}.as_count()",
+            "display_type": "bars"
+          },
+          {
+            "q": "sum:airops_upload_bytes_total{*}.as_count()",
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 11,
+        "width": 4,
+        "height": 3
+      },
+      "id": 11
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "**Is it clean?**  Quarantine by reason is the data-quality view. A new reason appearing is more informative than the total moving.",
+        "background_color": "green",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false
+      },
+      "layout": {
+        "x": 0,
+        "y": 14,
+        "width": 12,
+        "height": 1
+      },
+      "id": 12
+    },
+    {
+      "definition": {
+        "title": "Recovery truncations and CRC failures",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:airops_spool_recovery_truncations_total{*}.as_count()",
+            "display_type": "bars",
+            "style": {
+              "palette": "warm"
+            }
+          },
+          {
+            "q": "sum:airops_spool_crc_failures_total{*}.as_count()",
+            "display_type": "bars",
+            "style": {
+              "palette": "orange"
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 15,
+        "width": 6,
+        "height": 3
+      },
+      "id": 13
+    },
+    {
+      "definition": {
+        "title": "Quarantined records by reason",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "sum:airops_quarantined_records_total{*} by {reason}.as_count()",
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 15,
+        "width": 6,
+        "height": 3
+      },
+      "id": 14
+    },
+    {
+      "definition": {
+        "title": "Disk free on the spool volume",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "min:airops_disk_free_bytes{*}",
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 18,
+        "width": 12,
+        "height": 2
+      },
+      "id": 15
+    }
+  ]
+}

@@ -146,6 +146,7 @@ airops/validation/  OPDI census, Tier A, Tier B1, ground reference
 airops/cli/         migrate | ingest | reconstruct | detect-events | compute-asma | replay | ...
 services/api/       read-only FastAPI over ClickHouse
 services/collector/ poller, write-ahead spool, uploader (its own deployable)
+airops/obs/         metric definitions, the OTLP export boundary, gap measurement
 services/ui/        three screens, no framework and no build step
 analytics/          dbt marts and their data tests
 infrastructure/     Terraform: object storage, lifecycle, IAM. Verified against LocalStack,
@@ -164,10 +165,16 @@ python -m pytest tests/integration -m integration -q   # needs ClickHouse up
 python -m ruff check . && python -m mypy airops services && lint-imports
 ```
 
-Test suite: **442** Python unit, **40** integration, **49** JavaScript. CI runs all three; the
+Test suite: **469** Python unit, **40** integration, **49** JavaScript. CI runs all three; the
 integration jobs bring up ClickHouse and LocalStack service containers. Coverage of the algorithm
 modules is **95%**, measured and published rather than gated
 ([detail](docs/measurements/iac_localstack.md)).
+
+**Observability** ([detail](docs/measurements/observability.md)). The collector emits OpenTelemetry
+metrics — poll outcomes, acquisition gap, spool and checkpoint state, upload health, quarantine by reason.
+Instrumentation names no vendor: the application speaks OTLP to an endpoint from the environment, and a
+profile-gated agent in `docker-compose.yml` is the only place a backend is chosen. A test greps the source
+for vendor names and credentials and fails on a hit. Nothing is exported unless an endpoint is configured.
 
 **Honesty check.** `tests/unit/test_readme_honesty.py` fails the build if this file quotes a number that
 `docs/measurements/` does not contain, uses classifier vocabulary for what is agreement, over-states what

@@ -57,6 +57,42 @@ services:
       timeout: 3s
       retries: 20
 
+  # THE monitoring boundary. Everything upstream of this speaks OTLP and names
+  # no vendor; this container is where OTLP becomes a specific backend, and
+  # replacing it with an OpenTelemetry Collector, a Prometheus bridge or
+  # nothing at all requires no application change.
+  #
+  # Credentials come from the environment and are never committed. With DD_API_KEY
+  # unset the container simply does not start, and the collector carries on --
+  # `OTEL_EXPORTER_OTLP_ENDPOINT` unset makes every instrument a no-op, so
+  # telemetry is opt-in rather than a dependency.
+  #
+  #   DD_API_KEY=...  DD_SITE=us5.datadoghq.com  docker compose up -d datadog-agent
+  #
+  # Profile-gated so `docker compose up` never starts it by accident.
+  datadog-agent:
+    image: gcr.io/datadoghq/agent:7
+    container_name: airops-datadog-agent
+    profiles: ["telemetry"]
+    environment:
+      DD_API_KEY: ${DD_API_KEY:?DD_API_KEY must be set in the environment}
+      DD_SITE: ${DD_SITE:-us5.datadoghq.com}
+      DD_HOSTNAME: airops-local
+      # Accept OTLP over HTTP from the collector process on the host.
+      DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT: "0.0.0.0:4318"
+      # Nothing else is wanted from this agent. It is a metrics relay, not a
+      # host-monitoring installation.
+      DD_APM_ENABLED: "false"
+      DD_LOGS_ENABLED: "false"
+      DD_PROCESS_AGENT_ENABLED: "false"
+    ports:
+      - "4318:4318"   # OTLP/HTTP -- what OTEL_EXPORTER_OTLP_ENDPOINT points at
+    healthcheck:
+      test: ["CMD", "agent", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
 volumes:
   clickhouse_data:
   localstack_data:

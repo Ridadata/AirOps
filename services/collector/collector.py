@@ -38,6 +38,8 @@ import httpx
 
 from airops.adapters.tls import default_ssl_context
 from airops.contracts.adapter import BoundingBox
+from airops.obs import gap as gapmod
+from airops.obs import metrics
 from services.collector.spool import Spool
 
 BASE_URL = "https://opensky-network.org/api/states/all"
@@ -61,6 +63,9 @@ class CollectionStats:
     polls_succeeded: int = 0
     states_written: int = 0
     records_spooled: int = 0
+    # Seconds of missing data, measured rather than inferred. See airops.obs.gap
+    # for what does and does not count.
+    gap_seconds: float = 0.0
     failures: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -101,6 +106,72 @@ def poll_once(client: httpx.Client, bbox: BoundingBox) -> dict[str, Any]:
     return payload
 
 
+def _register_gauges(root: Path, gap: gapmod.AcquisitionGap) -> None:
+    """Attach probes that read the real state at collection time.
+
+    Deliberately not counters kept in memory. A restarted collector reports the
+    truth on its first export instead of starting from zero and lying until it
+    catches up -- and the numbers that matter here (how much is pending, how old
+    the oldest is) are properties of the disk, not of this process.
+
+    Every probe returns None rather than 0 when it cannot measure, so a missing
+    spool directory is not rendered as a healthy empty one.
+    """
+    import shutil
+
+    from airops.contracts.spool import OPEN_DIR, sealed_segments
+    from services.collector.uploader import CHECKPOINT_NAME, read_checkpoint
+
+    def open_bytes() -> float | None:
+        found = sorted((root / OPEN_DIR).glob("seg-*.frames"))
+        return float(found[0].stat().st_size) if found else None
+
+    def sealed_count() -> float | None:
+        return float(len(sealed_segments(root))) if root.is_dir() else None
+
+    def pending() -> list[Path]:
+        confirmed = read_checkpoint(root / CHECKPOINT_NAME)
+        return [s for s in sealed_segments(root) if s.name not in confirmed]
+
+    def pending_count() -> float | None:
+        return float(len(pending())) if root.is_dir() else None
+
+    def oldest_pending_age() -> float | None:
+        """Age of the oldest unuploaded segment.
+
+        None when nothing is pending -- that is "no backlog", which is a
+        different fact from "the backlog is zero seconds old" and must not be
+        plotted as a flat line at zero next to a real age.
+        """
+        waiting = pending() if root.is_dir() else []
+        if not waiting:
+            return None
+        return max(time.time() - s.stat().st_mtime for s in waiting)
+
+    def lag() -> float | None:
+        if not root.is_dir():
+            return None
+        confirmed = read_checkpoint(root / CHECKPOINT_NAME)
+        return float(len(sealed_segments(root)) - len(confirmed))
+
+    def freshness() -> float | None:
+        return gap.freshness_s(time.time())
+
+    def disk_free() -> float | None:
+        try:
+            return float(shutil.disk_usage(root).free)
+        except OSError:
+            return None
+
+    metrics.register_gauge("airops_spool_open_segment_bytes", open_bytes)
+    metrics.register_gauge("airops_spool_sealed_segments", sealed_count)
+    metrics.register_gauge("airops_spool_pending_segments", pending_count)
+    metrics.register_gauge("airops_spool_oldest_pending_seconds", oldest_pending_age)
+    metrics.register_gauge("airops_checkpoint_lag_segments", lag)
+    metrics.register_gauge("airops_source_freshness_seconds", freshness)
+    metrics.register_gauge("airops_disk_free_bytes", disk_free)
+
+
 def collect(
     bbox: BoundingBox,
     root: Path = Path("data/raw/opensky_live"),
@@ -121,6 +192,11 @@ def collect(
     spool = Spool(root, clock=clock)
     spool.recover()
 
+    # Seeded from the spool, so time this process was NOT running still counts
+    # as a gap. The data has the same hole either way.
+    gap = gapmod.seeded(root, interval_s)
+    _register_gauges(root, gap)
+
     deadline = clock.monotonic() + duration_s
 
     with httpx.Client(
@@ -136,10 +212,13 @@ def collect(
                 payload = poll_once(client, bbox)
             except httpx.HTTPStatusError as exc:
                 stats.record_failure(f"http_{exc.response.status_code}")
+                metrics.add(metrics.poll_attempts, 1, outcome="failure")
             except httpx.HTTPError as exc:
                 stats.record_failure(type(exc).__name__)
+                metrics.add(metrics.poll_attempts, 1, outcome="failure")
             except (ValueError, json.JSONDecodeError):
                 stats.record_failure("malformed_response")
+                metrics.add(metrics.poll_attempts, 1, outcome="failure")
             else:
                 raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
                 try:
@@ -149,13 +228,26 @@ def collect(
                     # end of the run. Counted, and the poll is NOT marked
                     # successful -- nothing was durably written.
                     stats.record_failure(f"spool_{type(exc).__name__}")
+                    metrics.add(metrics.poll_attempts, 1, outcome="spool_failure")
                 except ValueError as exc:
                     stats.record_failure(f"frame_{type(exc).__name__}")
+                    metrics.add(metrics.poll_attempts, 1, outcome="frame_failure")
                 else:
-                    # Only now. The record is fsynced; the claim is earned.
+                    # Only now. The record is fsynced; the claim is earned, and
+                    # the same ordering applies to the metric.
                     stats.polls_succeeded += 1
                     stats.states_written += len(payload.get("states") or [])
                     stats.records_spooled += 1
+
+                    observed_at = float(payload.get("time") or clock.time())
+                    revealed = gap.observe(observed_at)
+                    stats.gap_seconds += revealed
+
+                    metrics.add(metrics.poll_attempts, 1, outcome="success")
+                    metrics.observe(metrics.poll_duration, clock.monotonic() - started)
+                    metrics.add(metrics.observations_ingested, len(payload.get("states") or []))
+                    if revealed > 0:
+                        metrics.add(metrics.acquisition_gap, revealed)
 
             # Sleep the remainder of the interval, not the whole of it, so a
             # slow response does not compound into drift across a long run.

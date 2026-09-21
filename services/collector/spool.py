@@ -40,6 +40,7 @@ from airops.contracts.spool import (
     segment_seq,
     valid_prefix_length,
 )
+from airops.obs import metrics
 
 # §22.2: rotate at 32 MB or 15 minutes, whichever comes first.
 MAX_SEGMENT_BYTES = 32 * 1024 * 1024
@@ -140,6 +141,12 @@ class Spool:
                     handle.flush()
                     os.fsync(handle.fileno())
                 self.stats.bytes_discarded += discarded
+                metrics.add(metrics.spool_recovery_truncations, 1)
+                metrics.add(metrics.spool_bytes_discarded, discarded)
+                # Recovery truncated, which means a frame failed to verify. A
+                # torn tail after a crash is expected; a sustained rate is the
+                # storage damaging data underneath us.
+                metrics.add(metrics.spool_crc_failures, 1)
 
             if good == 0:
                 # Nothing survived. Removing it is honest: an empty segment
@@ -175,6 +182,7 @@ class Spool:
         self._size += len(frame)
         self.stats.records_written += 1
         self.stats.bytes_written += len(frame)
+        metrics.add(metrics.spool_bytes_written, len(frame))
         return len(frame)
 
     def _ensure_open(self, incoming: int) -> None:
@@ -254,6 +262,7 @@ class Spool:
         _fsync_directory(destination.parent)
 
         self.stats.segments_sealed += 1
+        metrics.add(metrics.spool_segments_sealed, 1)
         return destination
 
     # -- lifecycle ---------------------------------------------------------

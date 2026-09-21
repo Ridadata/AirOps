@@ -28,6 +28,8 @@ from airops.adapters.opensky_sample import OpenSkySampleAdapter
 from airops.cli import day2, day3, metrics, replay
 from airops.contracts.adapter import BoundingBox, SourceAdapter
 from airops.contracts.arrow_schema import CANONICAL_SCHEMA, QUARANTINE_SCHEMA
+from airops.obs import export
+from airops.obs import metrics as obs
 from airops.storage import clickhouse as ch
 from services.collector.collector import collect
 
@@ -121,6 +123,9 @@ def cmd_ingest(args: argparse.Namespace) -> int:
                 rows_in += st.rows_in
                 rows_filtered += st.rows_filtered_bbox
                 rows_quarantined += st.rows_quarantined
+                obs.add(obs.observations_ingested, st.rows_in, source=args.source)
+                for reason, count in (st.quarantine_reasons or {}).items():
+                    obs.add(obs.quarantined_records, count, reason=reason)
                 if canon_b.num_rows:
                     canon_frames.append(pl.from_arrow(pa.Table.from_batches([canon_b])))  # type: ignore[arg-type]
                 if quar_b.num_rows:
@@ -293,7 +298,15 @@ def main(argv: list[str] | None = None) -> int:
     pq.set_defaults(func=cmd_query)
 
     args = p.parse_args(argv)
-    return int(args.func(args))
+
+    # The ONE place telemetry is switched on. No-op unless an OTLP endpoint is
+    # configured, so a laptop run and CI make no network calls and need no
+    # configuration to understand.
+    export.configure(service_name=f"airops-{args.command}")
+    try:
+        return int(args.func(args))
+    finally:
+        export.shutdown()
 
 
 if __name__ == "__main__":
