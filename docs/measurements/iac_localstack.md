@@ -36,7 +36,8 @@ property the ingest pipeline is held to, applied to infrastructure.
 | An overwrite produces a second version | two `put_object` calls → `list_object_versions` returns 2 |
 | Collector policy is write-only, with an explicit deny on delete | `get_policy_version`, document inspected |
 
-Nine assertions, in `tests/integration/test_iac_localstack.py`, marked `iac`.
+Nine assertions, in `tests/integration/test_iac_localstack.py`, marked `iac`, plus a tenth
+that turns a skip into a failure whenever `CI` is set -- see the note below.
 
 ## Coverage baseline
 
@@ -140,6 +141,20 @@ irreplaceable asset (NFR-02), and a `terraform destroy` able to empty it
 silently is a footgun. A disposable fixture is the one place it belongs.
 
 ---
+
+# A skip that reported green
+
+The first CI run of this job passed with **eight of nine assertions skipped**.
+The fixture decided whether the emulator was up by inspecting a container named
+`airops-localstack` -- which exists under docker compose and does not exist as a
+GitHub service container. So on the runner it skipped everything, and the job
+went green.
+
+Caught by reading the job log rather than the tick. Two changes followed: the
+fixture now probes the emulator's own health endpoint, which works in both
+environments, and a separate test fails outright when `CI` is set and the
+emulator is unreachable. Skipping is a reasonable answer on a laptop; on a
+runner that provisioned the service, it is a broken job.
 
 # Environment notes
 

@@ -181,5 +181,9 @@ jobs:
 
       # ONE definition of apply -> clean plan -> destroy, in the test, rather
       # than the sequence written once here and once there to drift apart.
+      # -rs prints skip REASONS. A run where all nine assertions skipped once
+      # reported green in this very job, because the fixture probed a container
+      # name that does not exist on a runner. The test now probes the endpoint,
+      # and a guard inside it turns a skip into a failure whenever CI is set.
       - name: apply, prove the second plan is clean, destroy
-        run: pytest tests/integration -m iac -q
+        run: pytest tests/integration -m iac -q -rs

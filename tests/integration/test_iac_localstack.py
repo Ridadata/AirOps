@@ -23,6 +23,8 @@ import json
 import os
 import shutil
 import subprocess
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -133,14 +135,20 @@ def stack():
     if not _compose_network_exists() and shutil.which("terraform") is None:
         pytest.skip("neither the compose network nor a terraform binary is available")
 
-    probe = subprocess.run(
-        ["docker", "inspect", "--format", "{{.State.Health.Status}}", "airops-localstack"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if probe.stdout.strip() != "healthy":
-        pytest.skip("LocalStack is not healthy; run `make localstack`")
+    # Probe the ENDPOINT, not a container name. The first version inspected a
+    # container called `airops-localstack`, which exists under docker compose
+    # and does not exist as a GitHub service container -- so every assertion
+    # here skipped in CI while the job still reported green. Asking the emulator
+    # whether it is up works in both places.
+    try:
+        with urllib.request.urlopen(f"{ENDPOINT}/_localstack/health", timeout=10) as response:
+            healthy = json.load(response)["services"]
+    except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as exc:
+        pytest.skip(f"LocalStack not reachable at {ENDPOINT} ({exc}); run `make localstack`")
+
+    missing = [name for name in ("s3", "iam") if healthy.get(name) not in {"available", "running"}]
+    if missing:
+        pytest.skip(f"LocalStack is up but {missing} are not available")
 
     run_tf("init", "-input=false")
     run_tf("apply", "-auto-approve")
@@ -161,6 +169,28 @@ def s3(stack):
         aws_secret_access_key="test",
         region_name="eu-central-1",
     )
+
+
+def test_the_emulator_is_actually_reachable_in_ci() -> None:
+    """A skip is a reasonable answer on a laptop and never on CI.
+
+    Every assertion in this module once skipped on a runner while the job
+    reported success, because the fixture looked for a container name that does
+    not exist there. Skipping is still right where the emulator is genuinely
+    absent -- but where CI provisioned one, an unreachable emulator is a broken
+    job, not an absent dependency.
+    """
+    if not os.environ.get("CI"):
+        pytest.skip("not CI; a missing emulator here is a local choice")
+
+    try:
+        with urllib.request.urlopen(f"{ENDPOINT}/_localstack/health", timeout=10) as response:
+            services = json.load(response)["services"]
+    except Exception as exc:
+        pytest.fail(f"CI provisioned LocalStack but it is unreachable at {ENDPOINT}: {exc}")
+
+    assert services.get("s3") in {"available", "running"}
+    assert services.get("iam") in {"available", "running"}
 
 
 # --- the cycle ---------------------------------------------------------------
