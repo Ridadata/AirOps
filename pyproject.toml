@@ -41,6 +41,14 @@ dev = [
     "pytest>=8.3,<9",
     "pre-commit>=3.8,<5",
     "import-linter>=2.14,<3",        # enforces: airops.core must not import infrastructure
+    # Coverage is MEASURED, not gated. No threshold is enforced until there is a
+    # baseline to argue from -- a number picked before the first measurement is
+    # a target, and targets get gamed.
+    "pytest-cov>=5,<8",
+    # Test-only. It verifies what Terraform actually created in the LocalStack
+    # emulator (ADR-033); no application code imports it, and the contract below
+    # forbids core from ever doing so.
+    "boto3>=1.35,<2",
 ]
 
 [project.scripts]
@@ -93,6 +101,23 @@ pythonpath = ["."]
 markers = [
     "integration: requires ClickHouse running (docker compose up -d clickhouse)",
     "corpus: requires downloaded OpenSky corpus files",
+    "iac: requires Terraform and the LocalStack emulator (docker compose up -d localstack)",
+]
+
+# Scoped to airops/core deliberately. Spec 47.1 asks for coverage on the
+# ALGORITHM modules, which is where an untested branch is a wrong number rather
+# than a wrong log line. Measuring everything produces a percentage nobody acts
+# on.
+[tool.coverage.run]
+source = ["airops/core"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
 ]
 
 # Architecture boundary enforcement. See ADR-016.
@@ -115,4 +140,13 @@ forbidden_modules = ["airops.pipelines", "airops.adapters", "airops.cli"]
 name = "core is pure: no infrastructure imports"
 type = "forbidden"
 source_modules = ["airops.core"]
-forbidden_modules = ["airops.storage", "airops.adapters", "airops.cli", "clickhouse_connect", "httpx"]
+# boto3 is listed before any code could import it: the cheapest moment to forbid
+# a dependency is before it exists. Core reaches no object storage, ever.
+forbidden_modules = [
+    "airops.storage",
+    "airops.adapters",
+    "airops.cli",
+    "clickhouse_connect",
+    "httpx",
+    "boto3",
+]

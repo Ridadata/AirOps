@@ -28,3 +28,8 @@ Makefile text eol=lf
 *.png  binary
 *.webp binary
 *.jpg  binary
+
+# Terraform. Same reason as the shell scripts: the toolchain runs in a Linux
+# container and on Linux CI, and a CRLF checkout would reach both.
+*.tf   text eol=lf
+*.hcl  text eol=lf

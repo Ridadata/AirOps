@@ -119,7 +119,7 @@ is adjusted after seeing the result is not a gate.
 | Suite | Count | Runs in CI |
 |---|---|---|
 | Python unit | 402 | yes |
-| Python integration | 12 | yes, against a ClickHouse service |
+| Python integration | 21 | yes, against ClickHouse and LocalStack services |
 | JavaScript | 49 | yes, via pytest |
 
 Four integration tests skip where the dbt mart has not been built, which is what

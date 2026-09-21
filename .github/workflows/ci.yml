@@ -66,9 +66,21 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: lint-imports
 
+      # --cov, but no --cov-fail-under. The number is measured and published;
+      # a floor picked before there was a baseline would be a target, and
+      # targets get gamed. docs/measurements/iac_localstack.md records where it
+      # sits so a future drop is visible.
       - name: tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: pytest tests/unit -q
+        run: pytest tests/unit -q --cov --cov-report=term --cov-report=xml
+
+      - name: coverage artifact
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage
+          path: coverage.xml
+          if-no-files-found: error
 
   # Separate job, not extra steps: these need a database and spawn processes, so
   # a failure here means something different from a unit failure and should be
@@ -111,3 +123,63 @@ jobs:
 
       - name: integration tests
         run: pytest tests/integration -m integration -q
+
+  # A third job, for the same reason there is a second: an infrastructure
+  # failure means something different from a unit or database failure and
+  # should read as such. It gates nothing else.
+  #
+  # LocalStack is a TEST FIXTURE (ADR-033). Nothing here is durability, and a
+  # green run does not close G6 -- that needs a real provider and a cost export.
+  iac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      localstack:
+        image: localstack/localstack:4.9
+        ports: ["4566:4566"]
+        env:
+          SERVICES: s3,iam
+          DEBUG: "0"
+          PERSISTENCE: "0"
+        # 127.0.0.1 for the same reason as ClickHouse above: the edge service
+        # binds IPv4 and `localhost` resolves to ::1 first.
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:4566/_localstack/health"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.16.3"
+          terraform_wrapper: false
+
+      - name: install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      # Terraform runs natively here. The container indirection in scripts/tf.sh
+      # exists for a development machine whose security product breaks the
+      # plugin handshake; a clean Linux runner does not need it, and the test
+      # detects which of the two it is looking at.
+      - name: terraform fmt
+        working-directory: infrastructure
+        run: terraform fmt -check -recursive
+
+      - name: terraform validate
+        working-directory: infrastructure/environments/local
+        run: |
+          terraform init -input=false
+          terraform validate
+
+      # ONE definition of apply -> clean plan -> destroy, in the test, rather
+      # than the sequence written once here and once there to drift apart.
+      - name: apply, prove the second plan is clean, destroy
+        run: pytest tests/integration -m iac -q

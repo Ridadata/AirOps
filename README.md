@@ -22,7 +22,7 @@ Learning: [`docs/learning/`](docs/learning/)
 | G3 | Touchdown + ASMA entry compared against OPDI | ✅ |
 | G4 | Airport metrics over a real historical day | ✅ |
 | G5 | Live OpenSky enters the same canonical model | ✅ |
-| G6 | Cloud deploys and destroys via Terraform | ⛔ [ADR-032](docs/adr/ADR-032-cloud-provider-under-a-structural-cost-constraint.md) |
+| G6 | Cloud deploys and destroys via Terraform | ⛔ [ADR-032](docs/adr/ADR-032-cloud-provider-under-a-structural-cost-constraint.md) · IaC verified against an emulator only, [ADR-033](docs/adr/ADR-033-localstack-for-iac-verification.md) |
 | G7 | Every subsystem explicable without AI | ◐ |
 
 ---
@@ -141,6 +141,8 @@ airops/cli/         migrate | ingest | reconstruct | detect-events | compute-asm
 services/api/       read-only FastAPI over ClickHouse
 services/ui/        three screens, no framework and no build step
 analytics/          dbt marts and their data tests
+infrastructure/     Terraform: object storage, lifecycle, IAM. Verified against LocalStack,
+                    which is a TEST FIXTURE and not durability (ADR-033)
 migrations/         ClickHouse DDL, with engine/partition/order rationale
 docs/adr/           decisions, including those forced by real data
 docs/measurements/  every number quoted above
@@ -155,8 +157,10 @@ python -m pytest tests/integration -m integration -q   # needs ClickHouse up
 python -m ruff check . && python -m mypy airops services && lint-imports
 ```
 
-Test suite: **402** Python unit, **12** integration, **49** JavaScript. CI runs all three; the
-integration job brings up a ClickHouse service container.
+Test suite: **402** Python unit, **21** integration, **49** JavaScript. CI runs all three; the
+integration jobs bring up ClickHouse and LocalStack service containers. Coverage of the algorithm
+modules is **95%**, measured and published rather than gated
+([detail](docs/measurements/iac_localstack.md)).
 
 **Honesty check.** `tests/unit/test_readme_honesty.py` fails the build if this file quotes a number that
 `docs/measurements/` does not contain, uses classifier vocabulary for what is agreement, over-states what

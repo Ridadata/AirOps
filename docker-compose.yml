@@ -1,5 +1,11 @@
-# Day 1 services only. No orchestrator (ADR-020), no API/UI yet -- those arrive
-# on Day 5. CI reflects reality; so does this file.
+# Only what exists and is used. No orchestrator (ADR-020). CI reflects reality;
+# so does this file.
+#
+# Two services, and they are NOT the same kind of thing. ClickHouse is the
+# product's database. LocalStack is a TEST FIXTURE for the Terraform work
+# (ADR-033) -- no application code knows it exists, and deleting it changes
+# nothing about how AirOps runs. `make up` names ClickHouse explicitly so the
+# emulator does not start by accident.
 services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.8-alpine
@@ -26,5 +32,31 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  # An emulator for the IaC work, so `terraform apply` targets something that
+  # really runs. It is NOT durability: same host, ephemeral container, and
+  # `make clean` removes the volume. See ADR-033, and spec 42.2, which already
+  # rejected an on-host emulator as a durable raw zone.
+  localstack:
+    image: localstack/localstack:4.9
+    container_name: airops-localstack
+    ports:
+      - "4566:4566"   # the single edge port every emulated AWS API speaks
+    environment:
+      SERVICES: s3,iam          # only what the Terraform here actually uses
+      DEBUG: "0"
+      # Community edition does not enforce IAM policies. Stated in ADR-033 and
+      # asserted nowhere as if it did.
+      PERSISTENCE: "0"
+    volumes:
+      - localstack_data:/var/lib/localstack
+    healthcheck:
+      # 127.0.0.1, NOT localhost -- the same lesson as ClickHouse above. The
+      # edge service binds IPv4 and `localhost` resolves to ::1 first.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4566/_localstack/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   clickhouse_data:
+  localstack_data:

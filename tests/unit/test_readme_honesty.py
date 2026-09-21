@@ -304,6 +304,17 @@ def test_the_stated_unit_test_count_is_the_real_one(request: pytest.FixtureReque
     if request.config.option.keyword or request.config.option.markexpr:
         pytest.skip("partial selection; the collected count is not the suite count")
 
+    # A PATH filter is a partial run too -- `pytest tests/unit/test_x.py` collects
+    # one file and would fail this against the whole-suite figure. Comparing the
+    # files collected against the files on disk catches that, where checking the
+    # -k and -m options alone did not.
+    collected_files = {
+        item.nodeid.split("::")[0].replace("\\", "/") for item in request.session.items
+    }
+    unit_files = {f"tests/unit/{p.name}" for p in (REPO / "tests" / "unit").glob("test_*.py")}
+    if not unit_files <= collected_files:
+        pytest.skip("not the whole unit suite; the collected count would be a subset")
+
     collected = sum(
         1 for item in request.session.items if "tests/unit" in item.nodeid.replace("\\", "/")
     )

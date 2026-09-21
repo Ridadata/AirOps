@@ -16,3 +16,17 @@ analytics/dbt_airops/logs/
 analytics/dbt_airops/dbt_packages/
 analytics/dbt_airops/.user.yml
 docs/screenshots/_*.png
+
+# Terraform. State is local and disposable for the emulator environment
+# (ADR-033); the provider cache is ~870 MB and re-fetchable.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
+# Coverage artefacts.
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/

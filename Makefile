@@ -43,6 +43,25 @@ test:       ## unit tests
 test-integration:  ## idempotency + crash safety (needs ClickHouse up)
 	$(PY) -m pytest tests/integration -m integration -q
 
+localstack:  ## start the IaC emulator (a test fixture -- NOT durability, see ADR-033)
+	docker compose up -d localstack
+
+tf-verify:  ## apply -> stable plan -> destroy against LocalStack (needs `make localstack`)
+	bash scripts/tf.sh init -input=false
+	bash scripts/tf.sh apply -auto-approve
+	bash scripts/tf.sh plan -detailed-exitcode
+	bash scripts/tf.sh destroy -auto-approve
+
+tf-fmt:     ## format and validate the Terraform
+	bash scripts/tf.sh fmt -recursive /infra
+	bash scripts/tf.sh validate
+
+test-iac:   ## the IaC cycle as a test (needs `make localstack`)
+	$(PY) -m pytest tests/integration -m iac -q
+
+coverage:   ## measure coverage of the algorithm modules; no gate, just the number
+	$(PY) -m pytest tests/unit --cov --cov-report=term --cov-report=xml -q
+
 lint:       ## ruff + mypy + import boundaries
 	$(PY) -m ruff check .
 	$(PY) -m mypy airops services
