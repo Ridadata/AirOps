@@ -103,6 +103,12 @@ identical canonical output — `tests/unit/test_source_equivalence.py`. Measured
 4 of 4 polls, 871 state vectors, 221 aircraft, 871 canonical rows, zero quarantined.
 152 of those rows carry no barometric altitude and arrive as nulls.
 
+**Durability** ([detail](docs/measurements/live_durability.md)). Every response is framed with a CRC,
+appended and fsynced before the poll counts as collected; segments are sealed, uploaded and checkpointed
+before any local copy is removed. Measured across a `kill -9` and a restart on the live feed: **4 of 4**
+records survived, no segment carried damage, and all **7** records were readable back from the object
+store after upload. The store is an emulator — the path is proven, **off-site durability is not**.
+
 **40 NM crossing events in OPDI: 0.** OPDI v002 has no distance-ring event, so ASMA entry has no external
 reference — see [ADR-026](docs/adr/ADR-026-opdi-touchdown-reference.md).
 
@@ -134,11 +140,12 @@ deterministic partition replacement, not from a scheduler.
 ```
 airops/contracts/   CanonicalObservation + Arrow schema + adapter protocol  (FROZEN)
 airops/core/        pure algorithms, no I/O           (infrastructure-free; boundary enforced)
-airops/adapters/    the only source-aware code        (archive, live REST, collector, METAR)
+airops/adapters/    the only source-aware code        (archive, live REST, METAR)
 airops/storage/     ClickHouse access, run ledger
 airops/validation/  OPDI census, Tier A, Tier B1, ground reference
 airops/cli/         migrate | ingest | reconstruct | detect-events | compute-asma | replay | ...
 services/api/       read-only FastAPI over ClickHouse
+services/collector/ poller, write-ahead spool, uploader (its own deployable)
 services/ui/        three screens, no framework and no build step
 analytics/          dbt marts and their data tests
 infrastructure/     Terraform: object storage, lifecycle, IAM. Verified against LocalStack,
@@ -157,7 +164,7 @@ python -m pytest tests/integration -m integration -q   # needs ClickHouse up
 python -m ruff check . && python -m mypy airops services && lint-imports
 ```
 
-Test suite: **402** Python unit, **22** integration, **49** JavaScript. CI runs all three; the
+Test suite: **442** Python unit, **40** integration, **49** JavaScript. CI runs all three; the
 integration jobs bring up ClickHouse and LocalStack service containers. Coverage of the algorithm
 modules is **95%**, measured and published rather than gated
 ([detail](docs/measurements/iac_localstack.md)).

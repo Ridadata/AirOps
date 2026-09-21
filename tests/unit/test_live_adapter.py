@@ -16,8 +16,9 @@ import polars as pl
 import pytest
 
 from airops.adapters.normalise import RAW_COLUMNS, to_canonical
-from airops.adapters.opensky_live import OpenSkyLiveAdapter, _day_from_filename, _to_raw_frame
+from airops.adapters.opensky_live import OpenSkyLiveAdapter, _to_raw_frame
 from airops.contracts.adapter import BoundingBox
+from airops.contracts.spool import SEALED_DIR, encode, seal_marker
 
 BBOX = BoundingBox(lat_min=50.0, lat_max=54.0, lon_min=3.0, lon_max=8.0)
 INGESTED = datetime(2024, 1, 1, tzinfo=UTC)
@@ -70,7 +71,7 @@ def vector(**overrides: object) -> list[object]:
 def normalise(states: list[list[object]], snapshot: float = SNAPSHOT):
     raw = _to_raw_frame(states, snapshot)
     return to_canonical(
-        raw, BBOX, "states_2022-06-27-00.ndjson", INGESTED, "opensky_live", date(2022, 6, 27)
+        raw, BBOX, "seg-000000-aaaabbbb.frames", INGESTED, "opensky_live", date(2022, 6, 27)
     )
 
 
@@ -154,8 +155,16 @@ def test_row_conservation_holds() -> None:
     assert canonical.height + quarantined.height + n_bbox == len(states)
 
 
-def test_day_is_parsed_from_the_segment_filename() -> None:
-    assert _day_from_filename("states_2022-06-27-13.ndjson") == date(2022, 6, 27)
+def test_the_day_comes_from_the_data_not_the_filename() -> None:
+    """A segment is named by SEQUENCE, so its name says nothing about when it
+    was collected. Deriving the day from the first record is what lets a segment
+    span an hour boundary and still be partitioned correctly."""
+    from airops.contracts.spool import segment_day_hour
+
+    payload = json.dumps({"time": SNAPSHOT, "states": [VECTOR]}).encode()
+    day, hour = segment_day_hour(Path("seg-000123-deadbeef.frames"), encode(payload))
+    assert day == "2022-06-27"
+    assert hour == "00"
 
 
 # --- regressions in the shared normaliser ------------------------------------
@@ -265,22 +274,25 @@ def test_every_quarantined_row_is_classified() -> None:
 # --- reading segments off disk -----------------------------------------------
 
 
-def write_segment(directory: Path, day: str, hour: str, responses: list[dict]) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"states_{day}-{hour}.ndjson"
-    path.write_text(
-        "\n".join(json.dumps(r) for r in responses) + "\n",
-        encoding="utf-8",
-    )
+def write_segment(root: Path, seq: int, responses: list[dict]) -> Path:
+    """A sealed, framed segment, exactly as the collector's spool writes one.
+
+    Sealed because the adapter reads nothing else: an open segment is still
+    being appended to, and reading it would mean treating a prefix as the whole
+    file -- the failure the marker exists to prevent.
+    """
+    sealed = root / SEALED_DIR
+    sealed.mkdir(parents=True, exist_ok=True)
+    path = sealed / f"seg-{seq:06d}-aaaabbbb.frames"
+    path.write_bytes(b"".join(encode(json.dumps(r).encode()) for r in responses))
+    seal_marker(path).write_text(str(path.stat().st_size))
     return path
 
 
 def test_parse_reads_a_segment_and_conserves_rows(tmp_path: Path) -> None:
-    day = "2022-06-27"
     path = write_segment(
-        tmp_path / day,
-        day,
-        "00",
+        tmp_path,
+        0,
         [
             {"time": SNAPSHOT, "states": [VECTOR, vector(latitude=10.0, longitude=10.0)]},
             {"time": SNAPSHOT + 10, "states": [vector(time_position=None)]},
@@ -297,28 +309,47 @@ def test_parse_reads_a_segment_and_conserves_rows(tmp_path: Path) -> None:
     assert (total_in, total_out, total_bbox, total_quar) == (3, 1, 1, 1)
 
 
-def test_a_torn_final_line_does_not_lose_the_lines_before_it(tmp_path: Path) -> None:
-    """An append-only segment can be cut mid-write. Everything already flushed
-    must still parse -- that is the whole reason the collector writes NDJSON
-    rather than one JSON document."""
-    day = "2022-06-27"
-    directory = tmp_path / day
-    directory.mkdir(parents=True)
-    path = directory / f"states_{day}-00.ndjson"
-    good = json.dumps({"time": SNAPSHOT, "states": [VECTOR]})
-    path.write_text(good + '\n{"time": 165628801', encoding="utf-8")
+def test_a_torn_frame_does_not_lose_the_records_before_it(tmp_path: Path) -> None:
+    """A segment cut mid-write keeps everything already fsynced.
+
+    The framing is what makes this precise: the damaged record fails its CRC
+    and reading stops there, rather than a reader skipping a mangled line and
+    silently continuing past data it could not interpret.
+    """
+    sealed = tmp_path / SEALED_DIR
+    sealed.mkdir(parents=True)
+    path = sealed / "seg-000000-aaaabbbb.frames"
+    good = encode(json.dumps({"time": SNAPSHOT, "states": [VECTOR]}).encode())
+    path.write_bytes(good + encode(b'{"time": 165628801')[:11])
+    seal_marker(path).write_text(str(path.stat().st_size))
 
     adapter = OpenSkyLiveAdapter(root=tmp_path)
     rows = sum(stats.rows_out for _c, _q, stats in adapter.parse(path, BBOX))
     assert rows == 1
 
 
-def test_local_files_finds_only_this_days_segments(tmp_path: Path) -> None:
-    write_segment(tmp_path / "2022-06-27", "2022-06-27", "00", [])
-    write_segment(tmp_path / "2022-06-27", "2022-06-27", "01", [])
-    write_segment(tmp_path / "2022-06-28", "2022-06-28", "00", [])
+def test_local_files_returns_only_sealed_segments(tmp_path: Path) -> None:
+    """An OPEN segment is still being written. Returning it would hand the
+    pipeline a prefix of a file nobody has finished -- exactly what the restart
+    bug used to produce."""
+    from airops.contracts.spool import OPEN_DIR
+
+    sealed = write_segment(tmp_path, 0, [{"time": SNAPSHOT, "states": [VECTOR]}])
+
+    unsealed = tmp_path / SEALED_DIR / "seg-000001-ccccdddd.frames"
+    unsealed.write_bytes(encode(json.dumps({"time": SNAPSHOT, "states": []}).encode()))
+    # no marker written -- it is not sealed
+
+    (tmp_path / OPEN_DIR).mkdir(parents=True, exist_ok=True)
+    (tmp_path / OPEN_DIR / "seg-000002-eeeeffff.frames").write_bytes(b"")
+
     found = OpenSkyLiveAdapter(root=tmp_path).local_files(date(2022, 6, 27))
-    assert [p.name for p in found] == [
-        "states_2022-06-27-00.ndjson",
-        "states_2022-06-27-01.ndjson",
-    ]
+    assert [p.name for p in found] == [sealed.name]
+
+
+def test_local_files_filters_by_the_day_in_the_data(tmp_path: Path) -> None:
+    today = write_segment(tmp_path, 0, [{"time": SNAPSHOT, "states": [VECTOR]}])
+    write_segment(tmp_path, 1, [{"time": SNAPSHOT + 86400, "states": [VECTOR]}])
+
+    found = OpenSkyLiveAdapter(root=tmp_path).local_files(date(2022, 6, 27))
+    assert [p.name for p in found] == [today.name]

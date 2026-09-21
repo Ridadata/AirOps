@@ -23,13 +23,13 @@ from pathlib import Path
 import polars as pl
 import pyarrow as pa
 
-from airops.adapters.opensky_collector import collect
 from airops.adapters.opensky_live import OpenSkyLiveAdapter
 from airops.adapters.opensky_sample import OpenSkySampleAdapter
 from airops.cli import day2, day3, metrics, replay
 from airops.contracts.adapter import BoundingBox, SourceAdapter
 from airops.contracts.arrow_schema import CANONICAL_SCHEMA, QUARANTINE_SCHEMA
 from airops.storage import clickhouse as ch
+from services.collector.collector import collect
 
 METHOD_VERSION = "ingest-v1"
 
@@ -58,7 +58,7 @@ def cmd_collect_live(args: argparse.Namespace) -> int:
     partial collection is a normal outcome for a live feed and the number is the
     point -- it is what any later claim about live coverage has to rest on.
     """
-    stats = collect(
+    stats, spool = collect(
         load_bbox(),
         root=Path(args.root),
         duration_s=args.duration,
@@ -67,6 +67,15 @@ def cmd_collect_live(args: argparse.Namespace) -> int:
     completeness = stats.completeness
     print(f"polls:        {stats.polls_succeeded}/{stats.polls_attempted}")
     print(f"states:       {stats.states_written:,}")
+    print(f"spooled:      {stats.records_spooled} records, {spool.stats.bytes_written:,} bytes")
+    print(f"sealed:       {spool.stats.segments_sealed} segment(s)")
+    if spool.stats.bytes_recovered or spool.stats.bytes_discarded:
+        # Recovery happened, which means a previous run did not shut down
+        # cleanly. Saying so is the point -- a silent repair hides the crash.
+        print(
+            f"recovered:    {spool.stats.bytes_recovered:,} bytes kept, "
+            f"{spool.stats.bytes_discarded:,} discarded from a torn segment"
+        )
     # Absence is not zero: a run that attempted nothing has no ratio to report.
     print(
         "completeness: "
@@ -267,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--out", default="docs/measurements/opdi_census.csv")
     pc.set_defaults(func=cmd_opdi_census)
 
-    pl_ = sub.add_parser("collect-live", help="poll the OpenSky live feed into NDJSON segments")
+    pl_ = sub.add_parser("collect-live", help="poll the OpenSky live feed into the durable spool")
     pl_.add_argument("--duration", type=float, default=3600.0, help="seconds to collect")
     pl_.add_argument("--interval", type=float, default=10.0, help="seconds between polls")
     pl_.add_argument("--root", default="data/raw/opensky_live")

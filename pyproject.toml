@@ -137,6 +137,31 @@ source_modules = ["services.api"]
 forbidden_modules = ["airops.pipelines", "airops.adapters", "airops.cli"]
 
 [[tool.importlinter.contracts]]
+# §58: "poller + WAL spool + uploader. NO shared deps". Read properly that means
+# the collector shares the frame CONTRACT and nothing else -- not the pipeline,
+# not the CLI, not the ClickHouse client. It writes files and talks to object
+# storage; it has no business with a database.
+name = "the collector shares only the contract"
+type = "forbidden"
+source_modules = ["services.collector"]
+forbidden_modules = [
+    "airops.pipelines",
+    "airops.cli",
+    "airops.storage",
+    "airops.core",
+    "services.api",
+    "clickhouse_connect",
+]
+
+[[tool.importlinter.contracts]]
+# Acquisition and serving are separate concerns with separate failure modes.
+# The read API must not grow a dependency on the thing that writes the spool.
+name = "the read API cannot reach the collector"
+type = "forbidden"
+source_modules = ["services.api"]
+forbidden_modules = ["services.collector"]
+
+[[tool.importlinter.contracts]]
 name = "core is pure: no infrastructure imports"
 type = "forbidden"
 source_modules = ["airops.core"]
@@ -149,4 +174,5 @@ forbidden_modules = [
     "clickhouse_connect",
     "httpx",
     "boto3",
+    "services.collector",
 ]

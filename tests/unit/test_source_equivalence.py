@@ -38,6 +38,7 @@ from airops.adapters.normalise import RAW_COLUMNS
 from airops.adapters.opensky_live import OpenSkyLiveAdapter
 from airops.adapters.opensky_sample import OpenSkySampleAdapter
 from airops.contracts.adapter import BoundingBox
+from airops.contracts.spool import SEALED_DIR, encode, seal_marker
 
 BBOX = BoundingBox(lat_min=50.0, lat_max=54.0, lon_min=3.0, lon_max=8.0)
 DAY = date(2022, 6, 27)
@@ -228,10 +229,14 @@ def write_live_segment(tmp_path: Path) -> Path:
             ]
         )
 
-    directory = tmp_path / "live" / DAY.isoformat()
+    # A SEALED, FRAMED segment -- the shape the collector's spool now writes.
+    # The framing is part of the live encoding, so the equivalence claim has to
+    # survive it: a frame round-trip that altered any value would show here.
+    directory = tmp_path / "live" / SEALED_DIR
     directory.mkdir(parents=True)
-    path = directory / f"states_{DAY.isoformat()}-00.ndjson"
-    path.write_text(json.dumps({"time": SNAPSHOT, "states": states}) + "\n", encoding="utf-8")
+    path = directory / "seg-000000-aaaabbbb.frames"
+    path.write_bytes(encode(json.dumps({"time": SNAPSHOT, "states": states}).encode()))
+    seal_marker(path).write_text(str(path.stat().st_size))
     return path
 
 
@@ -341,7 +346,7 @@ def test_provenance_actually_differs(tmp_path: Path) -> None:
     assert set(sample_canon["source"].to_list()) == {"opensky_sample"}
     assert set(live_canon["source"].to_list()) == {"opensky_live"}
     assert sample_canon["source_file"][0].endswith(".csv.tar")
-    assert live_canon["source_file"][0].endswith(".ndjson")
+    assert live_canon["source_file"][0].endswith(".frames")
 
 
 def test_the_comparison_would_notice_a_divergence(tmp_path: Path) -> None:

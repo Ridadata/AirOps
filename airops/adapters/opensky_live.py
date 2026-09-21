@@ -2,7 +2,7 @@
 
 The live path is deliberately shaped like the historical one: a collector writes
 raw artefacts to disk, and this adapter parses them offline. Fetching is an ops
-concern (``airops.adapters.opensky_collector``), exactly as it is for the
+concern (``services.collector``), exactly as it is for the
 archive, which is what keeps ``parse`` pure, replayable and testable without a
 network.
 
@@ -47,6 +47,7 @@ from airops.adapters.normalise import RAW_COLUMNS, to_canonical
 from airops.contracts.adapter import BoundingBox, ParseStats
 from airops.contracts.arrow_schema import CANONICAL_SCHEMA, QUARANTINE_SCHEMA
 from airops.contracts.models import Source
+from airops.contracts.spool import read_frames, sealed_segments, segment_day_hour
 
 # The positional contract of OpenSky's /states/all state vector. Named here once
 # so that no other line in this file contains a bare integer index.
@@ -71,17 +72,6 @@ MIN_STATE_FIELDS = IDX_SPI + 1
 # Rows accumulated before a batch is emitted. Matches the archive adapter's
 # intent -- bound peak memory to one batch, not one file.
 BATCH_ROWS = 200_000
-
-
-def _day_from_filename(name: str) -> date:
-    """states_2022-06-27-12.ndjson -> date(2022, 6, 27).
-
-    Same convention and same reason as the archive: a quarantined row may have
-    no usable timestamp of its own, so it is partitioned by the artefact it came
-    from rather than by its content.
-    """
-    stem = name.removeprefix("states_")
-    return date.fromisoformat(stem[:10])
 
 
 def _field(state: list[object], index: int) -> object:
@@ -172,20 +162,26 @@ class OpenSkyLiveAdapter:
         self.root = root
 
     def local_files(self, day: date) -> list[Path]:
-        """Collected segments for `day`.
+        """SEALED segments whose data falls on `day`.
 
-        No `.ok` marker here, unlike the archive. The archive needed one because
-        a truncated download gunzips into plausible-looking partial data. An
-        NDJSON segment is append-only and line-delimited: a torn write costs the
-        final line, which fails to parse and is counted, and every earlier line
-        is complete by construction. A completeness marker would imply a
-        guarantee the collector cannot make anyway, since a segment is only ever
-        as complete as the poll loop that wrote it.
+        A `.ok` marker is required, exactly as the archive adapter requires one.
+        An earlier version of this method argued the opposite -- that a
+        line-delimited segment needs no completeness marker because a torn write
+        only ever costs the final line. That argument was wrong in a specific
+        way: a collector killed mid-write and then RESTARTED appended straight
+        onto the fragment, leaving an unreadable record in the middle of the
+        file where a reader skipped it silently. Sealing is now how "finished"
+        is known, and an open segment is never read.
+
+        The day is taken from each segment's first record rather than from its
+        filename, because a segment is named by sequence and may span an hour
+        boundary.
         """
-        d = self.root / day.isoformat()
-        return sorted(d.glob(f"states_{day.isoformat()}-*.ndjson"))
+        sealed = sealed_segments(self.root)
+        wanted = day.isoformat()
+        return [s for s in sealed if segment_day_hour(s)[0] == wanted]
 
-    def _stream_raw_frames(self, path: Path) -> Iterator[pl.DataFrame]:
+    def _stream_raw_frames(self, data: bytes) -> Iterator[pl.DataFrame]:
         """Yield intermediate frames without materialising the segment.
 
         Responses are accumulated until BATCH_ROWS, so one enormous segment
@@ -194,34 +190,33 @@ class OpenSkyLiveAdapter:
         pending: list[list[object]] = []
         pending_time: float | None = None
 
-        with path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    payload = json.loads(line)
-                except json.JSONDecodeError:
-                    # A torn final line. Counting it as a truncation is the
-                    # honest reading; it is reported through ParseStats below.
-                    continue
+        # read_frames stops at the first frame that does not verify, so a torn
+        # tail costs that record and nothing before it. A sealed segment should
+        # never be damaged -- the seal marker agrees with the byte count -- but
+        # reading defensively costs nothing and the alternative is trusting a
+        # file this process did not write.
+        records, _ = read_frames(data)
+        for raw_record in records:
+            try:
+                payload = json.loads(raw_record)
+            except json.JSONDecodeError:
+                continue
+            snapshot_time = float(payload.get("time") or 0.0)
+            states = payload.get("states") or []
+            # Every state in one response shares that response's snapshot
+            # time, so a batch may only span responses with the same value
+            # if we track it per row -- which _to_raw_frame does by taking
+            # the time as an argument. Flush when the time changes so each
+            # frame is internally consistent.
+            if pending and pending_time != snapshot_time:
+                yield _to_raw_frame(pending, pending_time or 0.0)
+                pending = []
+            pending_time = snapshot_time
+            pending.extend(states)
 
-                snapshot_time = float(payload.get("time") or 0.0)
-                states = payload.get("states") or []
-                # Every state in one response shares that response's snapshot
-                # time, so a batch may only span responses with the same value
-                # if we track it per row -- which _to_raw_frame does by taking
-                # the time as an argument. Flush when the time changes so each
-                # frame is internally consistent.
-                if pending and pending_time != snapshot_time:
-                    yield _to_raw_frame(pending, pending_time or 0.0)
-                    pending = []
-                pending_time = snapshot_time
-                pending.extend(states)
-
-                if len(pending) >= BATCH_ROWS:
-                    yield _to_raw_frame(pending, snapshot_time)
-                    pending = []
+            if len(pending) >= BATCH_ROWS:
+                yield _to_raw_frame(pending, snapshot_time)
+                pending = []
 
         if pending:
             yield _to_raw_frame(pending, pending_time or 0.0)
@@ -231,9 +226,13 @@ class OpenSkyLiveAdapter:
     ) -> Iterator[tuple[pa.RecordBatch, pa.RecordBatch, ParseStats]]:
         source_file = path.name
         ingested_at = datetime.now(UTC).replace(microsecond=0)
-        day = _day_from_filename(source_file)
+        # Read once. The day is derived from the first record rather than the
+        # filename: a segment is named by SEQUENCE, so its name says nothing
+        # about which day it observed.
+        data = path.read_bytes()
+        day = date.fromisoformat(segment_day_hour(path, data)[0])
 
-        for raw in self._stream_raw_frames(path):
+        for raw in self._stream_raw_frames(data):
             canonical, quarantined, n_bbox, n_quar, reasons = to_canonical(
                 raw, bbox, source_file, ingested_at, self.source.value, day
             )
