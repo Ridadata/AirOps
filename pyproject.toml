@@ -109,6 +109,7 @@ markers = [
     "integration: requires ClickHouse running (docker compose up -d clickhouse)",
     "corpus: requires downloaded OpenSky corpus files",
     "iac: requires Terraform and the LocalStack emulator (docker compose up -d localstack)",
+    "r2: requires REAL object-store credentials in the environment; skipped without them",
 ]
 
 # Scoped to airops/core deliberately. Spec 47.1 asks for coverage on the
