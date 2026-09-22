@@ -121,8 +121,8 @@ list is deliberately shorter than the metric list."*
 | Monitor | Condition | Why it pages |
 |---|---|---|
 | Acquisition stopped | freshness > 5 min | A live observation not captured is gone for good |
-| Uploads stalled | oldest pending > 15 min | Data is safe locally, but off-host durability has stopped |
-| Spool volume filling | disk free < ~6.4 GiB | Raw is never deleted to reclaim space, so this cannot self-resolve |
+| Uploads stalled | oldest pending > 15 min (3 rotation windows) | Data is safe locally, but off-host durability has stopped |
+| Spool volume filling | disk free < 2 GiB | Raw is never deleted to reclaim space, so this cannot self-resolve. Pages a day before collection pauses at 1 GiB (ADR-038) |
 
 §48.4's fourth — credit exhaustion — is **absent, not approximated**. It needs
 OAuth credit accounting that does not exist (FR-01 is still partial), and a

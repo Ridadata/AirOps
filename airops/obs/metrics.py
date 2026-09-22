@@ -248,6 +248,15 @@ source_freshness = _meter.create_observable_gauge(
     description="Seconds since the newest durably spooled observation.",
 )
 
+disk_critical = _meter.create_observable_gauge(
+    "airops_disk_pressure_critical",
+    callbacks=[_observe("airops_disk_pressure_critical")],
+    description=(
+        "1 while collection is PAUSED for disk pressure, 0 otherwise. The pause is a deliberate, "
+        "recorded gap rather than a silent drop, so it needs to be visible next to the gap counter."
+    ),
+)
+
 disk_free_bytes = _meter.create_observable_gauge(
     "airops_disk_free_bytes",
     unit="By",

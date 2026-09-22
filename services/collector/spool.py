@@ -42,9 +42,29 @@ from airops.contracts.spool import (
 )
 from airops.obs import metrics
 
-# §22.2: rotate at 32 MB or 15 minutes, whichever comes first.
+# §22.2 specifies 32 MB or 15 minutes, whichever comes first. Measurement says
+# the size cap never fires: at the default 10 s cadence the live feed produces
+# 11.0-13.4 KB per response, so 32 MiB takes **7 to 8 hours** to fill and time
+# is the only trigger that ever runs. A cap that cannot be reached is not a
+# second condition, it is a comment.
+#
+# The window is therefore what sets the exposure: a segment is not eligible for
+# upload until it is sealed, so the newest data lives on local disk alone for up
+# to one window. At the measured upper rate the choice costs:
+#
+#   15 min -> 1,176 KiB/segment,    96 PUTs/day  (0.29% of R2's free Class A)
+#    5 min ->   392 KiB/segment,   288 PUTs/day  (0.86%)
+#    1 min ->    78 KiB/segment, 1,440 PUTs/day  (4.32%)
+#
+# 5 minutes cuts worst-case local-only exposure threefold for an extra 0.57% of
+# a free-tier allowance. 1 minute buys another fivefold reduction for objects
+# small enough that per-request overhead starts to dominate, and for a request
+# rate that would matter if the bbox ever grew. So: five.
+#
+# The size cap stays, unreachable at today's volume, because the bbox is a
+# configuration value. Widen it enough and the cap becomes the binding one.
 MAX_SEGMENT_BYTES = 32 * 1024 * 1024
-MAX_SEGMENT_SECONDS = 15 * 60
+MAX_SEGMENT_SECONDS = 5 * 60
 
 
 def _fsync_directory(directory: Path) -> None:

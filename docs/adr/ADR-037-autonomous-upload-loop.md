@@ -103,11 +103,15 @@ data.
 ## Limitations
 
 - **Durability still lags by up to one rotation window.** A segment is eligible
-  only once sealed, so up to 15 minutes of observations live on local disk
-  alone. §22.3 already stated that bound; this removes the wait *after* sealing,
-  not before it.
+  only once sealed, so the newest observations live on local disk alone until
+  then. §22.3 already stated that bound; this removes the wait *after* sealing,
+  not before it. *(ADR-038 cut the window from 15 minutes to 5 on measured
+  evidence.)*
 - **One process, no supervisor.** If the collector is not running, nothing
-  uploads.
+  uploads. *(Closed by ADR-038: a systemd unit, `--duration 0`, and a graceful
+  stop on SIGTERM.)*
 - **The backlog is unbounded by design.** Segments accumulate until the disk
   fills, which §22.2 requires, but a long outage eventually becomes a disk
-  problem and only the `disk_free_bytes` alert is watching.
+  problem and only the `disk_free_bytes` alert is watching. *(Closed by ADR-038:
+  the collector pauses collecting at 1 GiB and says so, rather than writing
+  until the filesystem refuses.)*

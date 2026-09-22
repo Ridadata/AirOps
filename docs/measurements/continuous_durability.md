@@ -128,14 +128,17 @@ those is measured above rather than argued.
 - **Not production HA.** One bucket, one region, one account, no failover. R2
   replicates internally; this project has measured none of it.
 - **Durability lags by up to one rotation window.** A segment is only eligible
-  once sealed — up to 15 minutes of observations live on local disk alone. §22.3
-  already states this bound; the upload loop does not change it, it only removes
-  the wait *after* sealing.
+  once sealed, so the newest observations live on local disk alone until then.
+  §22.3 already states this bound; the upload loop does not change it, it only
+  removes the wait *after* sealing. **Since ADR-038 the window is 5 minutes, not
+  15** — see `live_service_resilience.md` for the measurement behind that.
 - **One process.** If the collector is not running, nothing uploads. There is no
-  supervisor, no restart policy, no service unit.
+  supervisor, no restart policy, no service unit. **Closed by ADR-038.**
 - **The backlog has no upper bound.** Segments accumulate until the disk fills,
   which is correct per §22.2 but means a long outage eventually becomes a disk
-  problem. The `disk_free_bytes` alert is the only thing watching.
+  problem. **ADR-038 bounds what that costs**: collection pauses at 1 GiB free
+  and the pause is counted, rather than the spool writing until the filesystem
+  refuses.
 - **Cost is still unmeasured.** 0.08 MiB of a 10 GiB free tier, no billing
   period completed.
 - **CI still verifies only the emulator.** The R2 suite skips without

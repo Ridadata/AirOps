@@ -1,0 +1,20 @@
+# Health, on a timer, so a wedged collector is noticed without anyone looking.
+#
+# Deliberately NOT a systemd watchdog. A watchdog restarts a process that stops
+# reporting; the failure modes here (a full disk, an unreachable bucket, a
+# stalled backlog) are not fixed by restarting and would turn one problem into a
+# restart loop on top of it. This reports; it does not act.
+#
+#   sudo cp airops-health.* /etc/systemd/system/
+#   sudo systemctl enable --now airops-health.timer
+
+[Unit]
+Description=Check AirOps collector health
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+Unit=airops-health.service
+
+[Install]
+WantedBy=timers.target

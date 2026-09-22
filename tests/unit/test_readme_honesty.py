@@ -325,3 +325,38 @@ def test_the_stated_unit_test_count_is_the_real_one(request: pytest.FixtureReque
         f"README claims {claimed} unit tests; the suite collected {collected}. "
         "Update the README and docs/measurements/corpus_and_results.md together."
     )
+
+
+def test_ci_runs_every_suite_the_readme_says_it_runs() -> None:
+    """The README claimed CI ran the JavaScript suite. It did not.
+
+    A claim about CI that CI does not make is the false green this repository
+    has already been bitten by once -- a job whose assertions were skipped still
+    showed a tick. The fix was to add the job, not to soften the sentence, and
+    this holds the two together: if the UI suite ever stops running in CI, the
+    sentence stops being true and this fails.
+    """
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    if "CI runs all three" not in readme():
+        pytest.skip("the README no longer makes this claim")
+
+    assert "node --test" in workflow, "the README says CI runs the JavaScript suite; no job does"
+    assert "tests/ui" in workflow, "the JavaScript job does not point at the UI tests"
+
+
+def test_the_stated_javascript_test_count_is_the_real_one() -> None:
+    """Counted from the files rather than by running node, so the Python suite
+    stays self-contained. `node:test` declares each case with `test(` at the
+    start of a line, which is a shape this repo's two files follow exactly."""
+    claimed = re.search(r"\*\*(\d[\d,]*)\*\* JavaScript", readme())
+    assert claimed, "README no longer states a JavaScript test count"
+
+    actual = sum(
+        len(re.findall(r"^test\(", path.read_text(encoding="utf-8"), re.MULTILINE))
+        for path in sorted((REPO / "tests" / "ui").glob("*.test.mjs"))
+    )
+    assert actual > 0, "no JavaScript tests were found; the counting shape must have changed"
+    assert int(claimed.group(1).replace(",", "")) == actual, (
+        f"README claims {claimed.group(1)} JavaScript tests; the files declare {actual}."
+    )

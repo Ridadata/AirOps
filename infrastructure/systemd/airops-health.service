@@ -1,0 +1,13 @@
+[Unit]
+Description=AirOps collector health check
+
+[Service]
+Type=oneshot
+User=airops
+WorkingDirectory=/opt/airops
+EnvironmentFile=-/etc/airops/collector.env
+
+# Exit 1 is degraded and 2 is unhealthy, so the unit fails for both and
+# `systemctl --failed` surfaces it. SuccessExitStatus is deliberately not
+# widened to include 1: degraded means something needs attention.
+ExecStart=/opt/airops/.venv/bin/python -m airops.cli health --probe-remote

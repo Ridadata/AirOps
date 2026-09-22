@@ -13,6 +13,9 @@ Day 3: detect-events, inspect-touchdown, validate-day3.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import json as jsonlib
+import signal
 import sys
 import threading
 import time
@@ -34,6 +37,8 @@ from airops.obs import export
 from airops.obs import metrics as obs
 from airops.storage import clickhouse as ch
 from services.collector.collector import collect
+from services.collector.diskguard import DiskGuard
+from services.collector.health import collector_health
 from services.collector.uploader import (
     Uploader,
     UploadLoop,
@@ -80,6 +85,43 @@ def cmd_collect_live(args: argparse.Namespace) -> int:
     thread: threading.Thread | None = None
     stop = threading.Event()
 
+    # A supervisor stops a service by signalling it, so the signal has to reach
+    # the poll loop rather than unwinding the stack from wherever it landed.
+    # Setting an event lets collect() finish the poll it is in, seal the open
+    # segment and return through the same path a timed run takes -- which is why
+    # a restart under systemd is indistinguishable from a clean exit.
+    shutdown = threading.Event()
+
+    def _signalled(signum: int, _frame: object) -> None:
+        if shutdown.is_set():
+            # Asked twice. The operator wants out now; the spool is crash-safe
+            # and the next start recovers, so honouring that is not data loss.
+            raise KeyboardInterrupt
+        shutdown.set()
+        print()
+        print(f"signal {signum}: finishing the current poll, sealing and draining")
+
+    # SIGBREAK is the Windows equivalent: `taskkill` and `Stop-Process` do not
+    # deliver SIGTERM to a Python process there, so without it the graceful path
+    # would be unreachable on the platform this is developed on.
+    for sig in (
+        signal.SIGINT,
+        getattr(signal, "SIGTERM", None),
+        getattr(signal, "SIGBREAK", None),
+    ):
+        if sig is not None:
+            # Not the main thread, or a platform that does not deliver it.
+            # Worth doing without rather than refusing to collect.
+            with contextlib.suppress(ValueError, OSError):
+                signal.signal(sig, _signalled)
+
+    # 0 means run until stopped. A service has no natural end; a fixed duration
+    # would make the supervisor restart the collector on a clean exit and
+    # obscure the restarts that mean something.
+    duration = float("inf") if args.duration <= 0 else args.duration
+    if duration == float("inf"):
+        print("duration:     until stopped by a signal (SIGINT/SIGTERM, SIGBREAK on Windows)")
+
     if bucket and not args.no_upload:
         loop = UploadLoop(Uploader(root, bucket, s3_client()))
         thread = threading.Thread(target=loop.run, args=(stop,), daemon=True, name="uploader")
@@ -94,8 +136,10 @@ def cmd_collect_live(args: argparse.Namespace) -> int:
         stats, spool = collect(
             load_bbox(),
             root=root,
-            duration_s=args.duration,
+            duration_s=duration,
             interval_s=args.interval,
+            guard=DiskGuard(root),
+            stop=shutdown,
         )
     finally:
         # Ordering matters. The spool is sealed by collect() before this runs,
@@ -141,9 +185,50 @@ def cmd_collect_live(args: argparse.Namespace) -> int:
         "completeness: "
         + ("not measured (no polls attempted)" if completeness is None else f"{completeness:.1%}")
     )
+    if stats.polls_skipped_disk:
+        # Loud, and separate from the other failures. This is the one case where
+        # the collector chose not to collect, and an operator reading the
+        # completeness figure needs to know it was a decision.
+        print(
+            f"disk:         {stats.polls_skipped_disk} poll(s) SKIPPED -- free space critical, "
+            "collection paused while uploads drained"
+        )
     if stats.failures:
         print("failures:     " + ", ".join(f"{k}={v}" for k, v in sorted(stats.failures.items())))
     return 0
+
+
+def cmd_health(args: argparse.Namespace) -> int:
+    """Report on the collector by reading its spool, not by asking it.
+
+    Everything here comes off disk, so the answer is truthful whether the
+    collector is running, wedged or dead -- and the dead case is the one worth
+    asking about. Exit status carries the severity (0 ok, 1 degraded, 2
+    unhealthy) so a supervisor or a cron check can branch without parsing.
+    """
+    root = Path(args.root)
+    bucket = configured_bucket()
+
+    client = None
+    if args.probe_remote and bucket:
+        # Opt-in. A health command that always crossed the network would be slow
+        # and would fail offline, turning a local question into a dependency on
+        # someone else's uptime.
+        try:
+            client = s3_client()
+        except Exception as exc:  # reported, never raised
+            print(f"could not build a client: {type(exc).__name__}", file=sys.stderr)
+
+    health = collector_health(root, bucket=bucket, client=client)
+
+    if args.json:
+        print(jsonlib.dumps(health.as_dict(), indent=2))
+    else:
+        print(f"status: {health.status.value.upper()}")
+        width = max(len(c.name) for c in health.checks)
+        for check in health.checks:
+            print(f"  {check.name:<{width}}  {check.status.value:<9}  {check.detail}")
+    return health.exit_code
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
@@ -340,7 +425,12 @@ def main(argv: list[str] | None = None) -> int:
     pc.set_defaults(func=cmd_opdi_census)
 
     pl_ = sub.add_parser("collect-live", help="poll the OpenSky live feed into the durable spool")
-    pl_.add_argument("--duration", type=float, default=3600.0, help="seconds to collect")
+    pl_.add_argument(
+        "--duration",
+        type=float,
+        default=3600.0,
+        help="seconds to collect; 0 runs until stopped (for a supervised service)",
+    )
     pl_.add_argument("--interval", type=float, default=10.0, help="seconds between polls")
     pl_.add_argument("--root", default="data/raw/opensky_live")
     pl_.add_argument(
@@ -355,6 +445,16 @@ def main(argv: list[str] | None = None) -> int:
         help="seconds to spend uploading the backlog on shutdown",
     )
     pl_.set_defaults(func=cmd_collect_live)
+
+    ph = sub.add_parser("health", help="report collector health from the spool on disk")
+    ph.add_argument("--root", default="data/raw/opensky_live")
+    ph.add_argument("--json", action="store_true", help="machine-readable output")
+    ph.add_argument(
+        "--probe-remote",
+        action="store_true",
+        help="also check the object store is reachable (makes a network call)",
+    )
+    ph.set_defaults(func=cmd_health)
 
     day2.register(sub)
     day3.register(sub)

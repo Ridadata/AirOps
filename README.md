@@ -109,6 +109,14 @@ before any local copy is removed. Measured across a `kill -9` and a restart on t
 records survived, no segment carried damage, and all **7** records were readable back from the object
 store after upload. The store is an emulator — the path is proven, **off-site durability is not**.
 
+**Running as a service** ([detail](docs/measurements/live_service_resilience.md)). `collect-live
+--duration 0` runs until signalled and seals cleanly on SIGTERM; a systemd unit restarts it. When free
+disk reaches 1 GiB the collector **pauses collecting and says so** — §22.2 forbids deleting raw to
+reclaim space, and a recorded gap is a known hole where a full disk is an unknown one. `airops health`
+answers six questions from the spool on disk, so it works on a collector that is **already dead**.
+Proved by killing a collector with a backlog of **4 unconfirmed segments** and restarting it: **0 records
+lost, 0 uploaded twice**, drained in 1.4 s.
+
 **40 NM crossing events in OPDI: 0.** OPDI v002 has no distance-ring event, so ASMA entry has no external
 reference — see [ADR-026](docs/adr/ADR-026-opdi-touchdown-reference.md).
 
@@ -143,14 +151,15 @@ airops/core/        pure algorithms, no I/O           (infrastructure-free; boun
 airops/adapters/    the only source-aware code        (archive, live REST, METAR)
 airops/storage/     ClickHouse access, run ledger
 airops/validation/  OPDI census, Tier A, Tier B1, ground reference
-airops/cli/         migrate | ingest | reconstruct | detect-events | compute-asma | replay | ...
+airops/cli/         migrate | ingest | reconstruct | detect-events | compute-asma | replay | health | ...
 services/api/       read-only FastAPI over ClickHouse
 services/collector/ poller, write-ahead spool, uploader (its own deployable)
 airops/obs/         metric definitions, the OTLP export boundary, gap measurement
 services/ui/        three screens, no framework and no build step
 analytics/          dbt marts and their data tests
 infrastructure/     Terraform: object storage, lifecycle, IAM. Verified against LocalStack,
-                    which is a TEST FIXTURE and not durability (ADR-033)
+                    which is a TEST FIXTURE and not durability (ADR-033).
+                    systemd units and Datadog dashboard/monitor definitions
 migrations/         ClickHouse DDL, with engine/partition/order rationale
 docs/adr/           decisions, including those forced by real data
 docs/measurements/  every number quoted above
@@ -165,7 +174,7 @@ python -m pytest tests/integration -m integration -q   # needs ClickHouse up
 python -m ruff check . && python -m mypy airops services && lint-imports
 ```
 
-Test suite: **506** Python unit, **49** integration, **49** JavaScript. CI runs all three; the
+Test suite: **556** Python unit, **51** integration, **49** JavaScript. CI runs all three; the
 integration jobs bring up ClickHouse and LocalStack service containers. Coverage of the algorithm
 modules is **95%**, measured and published rather than gated
 ([detail](docs/measurements/iac_localstack.md)).

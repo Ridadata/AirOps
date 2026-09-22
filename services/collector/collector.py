@@ -40,6 +40,7 @@ from airops.adapters.tls import default_ssl_context
 from airops.contracts.adapter import BoundingBox
 from airops.obs import gap as gapmod
 from airops.obs import metrics
+from services.collector.diskguard import DiskGuard, DiskState
 from services.collector.spool import Spool
 
 BASE_URL = "https://opensky-network.org/api/states/all"
@@ -66,6 +67,9 @@ class CollectionStats:
     # Seconds of missing data, measured rather than inferred. See airops.obs.gap
     # for what does and does not count.
     gap_seconds: float = 0.0
+    # Polls skipped because the disk was critically low. An explicit,
+    # recorded gap -- never a silent drop.
+    polls_skipped_disk: int = 0
     failures: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -106,7 +110,7 @@ def poll_once(client: httpx.Client, bbox: BoundingBox) -> dict[str, Any]:
     return payload
 
 
-def _register_gauges(root: Path, gap: gapmod.AcquisitionGap) -> None:
+def _register_gauges(root: Path, gap: gapmod.AcquisitionGap, guard: DiskGuard) -> None:
     """Attach probes that read the real state at collection time.
 
     Deliberately not counters kept in memory. A restarted collector reports the
@@ -170,6 +174,10 @@ def _register_gauges(root: Path, gap: gapmod.AcquisitionGap) -> None:
     metrics.register_gauge("airops_checkpoint_lag_segments", lag)
     metrics.register_gauge("airops_source_freshness_seconds", freshness)
     metrics.register_gauge("airops_disk_free_bytes", disk_free)
+    metrics.register_gauge(
+        "airops_disk_pressure_critical",
+        lambda: 1.0 if guard.state is DiskState.CRITICAL else 0.0,
+    )
 
 
 def collect(
@@ -180,6 +188,8 @@ def collect(
     timeout_s: float = 30.0,
     auth: tuple[str, str] | None = None,
     clock: Any = time,
+    guard: DiskGuard | None = None,
+    stop: Any = None,
 ) -> tuple[CollectionStats, Spool]:
     """Poll for `duration_s`, spooling every response durably.
 
@@ -195,7 +205,8 @@ def collect(
     # Seeded from the spool, so time this process was NOT running still counts
     # as a gap. The data has the same hole either way.
     gap = gapmod.seeded(root, interval_s)
-    _register_gauges(root, gap)
+    disk = guard or DiskGuard(root)
+    _register_gauges(root, gap, disk)
 
     deadline = clock.monotonic() + duration_s
 
@@ -206,7 +217,28 @@ def collect(
         auth=auth,
     ) as client:
         while clock.monotonic() < deadline:
+            if stop is not None and stop.is_set():
+                # A supervisor asked us to stop. Leaving the loop here means the
+                # spool is sealed by the code below rather than abandoned open.
+                break
+
             started = clock.monotonic()
+
+            # Checked BEFORE the request, not after. Fetching a response we
+            # cannot durably store would spend quota to produce nothing, and
+            # the poll would then have to be counted as a success that wrote
+            # nothing -- the exact accounting error fixed earlier.
+            reading = disk.check()
+            if not reading.should_collect:
+                stats.polls_skipped_disk += 1
+                stats.record_failure("disk_critical")
+                metrics.add(metrics.poll_attempts, 1, outcome="skipped_disk")
+                elapsed = clock.monotonic() - started
+                remaining = min(interval_s - elapsed, deadline - clock.monotonic())
+                if remaining > 0:
+                    clock.sleep(remaining)
+                continue
+
             stats.polls_attempted += 1
             try:
                 payload = poll_once(client, bbox)

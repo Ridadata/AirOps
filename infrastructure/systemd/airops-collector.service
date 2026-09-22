@@ -1,0 +1,69 @@
+# AirOps live collector, supervised.
+#
+# The collector is the one component whose downtime destroys data permanently
+# (§58): a poll not made is an observation that cannot be fetched later. Until
+# now nothing restarted it, so a crash at 02:00 was a hole until someone noticed.
+#
+# systemd is the supervisor because the machine already runs one. A process
+# manager, a container orchestrator or a cron wrapper would each be a new thing
+# to install, configure and keep alive -- to do what PID 1 does already.
+#
+#   sudo cp airops-collector.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now airops-collector
+#   systemctl status airops-collector ; journalctl -u airops-collector -f
+#
+# Windows has no systemd. Run the same command under NSSM or a Scheduled Task
+# set to "restart on failure"; the collector's own behaviour does not change,
+# because the restart contract is the spool, not the supervisor.
+
+[Unit]
+Description=AirOps live OpenSky collector
+Documentation=https://github.com/Ridadata/AirOps
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=airops
+WorkingDirectory=/opt/airops
+
+# --duration 0 runs until signalled. A fixed duration would make every clean
+# exit look like a restart, and the restarts that matter would be invisible
+# among them.
+ExecStart=/opt/airops/.venv/bin/python -m airops.cli collect-live --duration 0
+
+# Credentials come from a file systemd reads, never from the unit and never from
+# the repository. 0600, owned by the service user.
+EnvironmentFile=-/etc/airops/collector.env
+
+# SIGTERM is what the collector listens for: it finishes the poll it is in,
+# seals the open segment and drains what it can before exiting. Sealing is the
+# only step that must not be interrupted, and it is bounded, so the timeout is
+# generous rather than tight.
+KillSignal=SIGTERM
+TimeoutStopSec=90
+
+# Always, not on-failure. A collector that exits cleanly has still stopped
+# collecting, and the data does not care why.
+Restart=always
+RestartSec=10
+
+# A crash loop should be visible, not hidden by infinite retries. Five failures
+# in five minutes stops the unit and leaves it failed for an operator to see --
+# the spool is crash-safe, so stopping costs a gap, and a gap that is reported
+# beats one that is silently retried forever.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+# The collector writes its spool and talks to one HTTPS endpoint. Nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/airops/data
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
