@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 import time
 import tomllib
 from datetime import date, datetime, timedelta
@@ -33,6 +34,12 @@ from airops.obs import export
 from airops.obs import metrics as obs
 from airops.storage import clickhouse as ch
 from services.collector.collector import collect
+from services.collector.uploader import (
+    Uploader,
+    UploadLoop,
+    configured_bucket,
+    s3_client,
+)
 
 METHOD_VERSION = "ingest-v1"
 
@@ -55,18 +62,68 @@ def cmd_migrate(args: argparse.Namespace) -> int:
 
 
 def cmd_collect_live(args: argparse.Namespace) -> int:
-    """Poll the live feed onto disk, then report what was actually collected.
+    """Poll the live feed onto disk and, if a bucket is configured, off it.
 
-    Prints the MEASURED completeness rather than assuming the run went well. A
-    partial collection is a normal outcome for a live feed and the number is the
-    point -- it is what any later claim about live coverage has to rest on.
+    The upload loop runs in a background thread rather than inside the poll
+    loop. Uploading inline would put network latency between two polls, and a
+    slow store would start costing observations -- the one thing the collector
+    must not trade away. The spool is the handoff and is already crash-safe.
+
+    With no bucket configured the collector spools and nothing else, exactly as
+    before. Remote storage is opt-in, and its absence is stated rather than
+    silently assumed.
     """
-    stats, spool = collect(
-        load_bbox(),
-        root=Path(args.root),
-        duration_s=args.duration,
-        interval_s=args.interval,
-    )
+    root = Path(args.root)
+    bucket = configured_bucket()
+
+    loop: UploadLoop | None = None
+    thread: threading.Thread | None = None
+    stop = threading.Event()
+
+    if bucket and not args.no_upload:
+        loop = UploadLoop(Uploader(root, bucket, s3_client()))
+        thread = threading.Thread(target=loop.run, args=(stop,), daemon=True, name="uploader")
+        thread.start()
+        print(f"uploading to:  {bucket} (background)")
+    elif args.no_upload:
+        print("uploading to:  disabled by --no-upload")
+    else:
+        print("uploading to:  nothing -- AIROPS_S3_BUCKET is not set, data stays local only")
+
+    try:
+        stats, spool = collect(
+            load_bbox(),
+            root=root,
+            duration_s=args.duration,
+            interval_s=args.interval,
+        )
+    finally:
+        # Ordering matters. The spool is sealed by collect() before this runs,
+        # so the final segment is already eligible; then the loop is stopped and
+        # given a bounded chance to drain it. Anything still pending is safe on
+        # disk -- the checkpoint decides what has been uploaded, not this.
+        if loop is not None and thread is not None:
+            stop.set()
+            thread.join(timeout=5.0)
+            remaining = loop.drain(deadline_s=args.drain_timeout)
+            print(
+                f"upload:       {loop.uploader.stats.uploaded} segment(s), "
+                f"{loop.uploader.stats.bytes_uploaded:,} bytes, "
+                f"{loop.retries} retr{'y' if loop.retries == 1 else 'ies'}"
+            )
+            if remaining:
+                # Not an error. Saying it plainly is the point: the operator
+                # should know the local copy is still the only one.
+                print(
+                    f"              {remaining} segment(s) still pending -- "
+                    "safe on disk, will upload on the next run"
+                )
+            if loop.uploader.stats.failures:
+                print(
+                    "upload errors:"
+                    + ", ".join(f"{k}={v}" for k, v in sorted(loop.uploader.stats.failures.items()))
+                )
+
     completeness = stats.completeness
     print(f"polls:        {stats.polls_succeeded}/{stats.polls_attempted}")
     print(f"states:       {stats.states_written:,}")
@@ -286,6 +343,17 @@ def main(argv: list[str] | None = None) -> int:
     pl_.add_argument("--duration", type=float, default=3600.0, help="seconds to collect")
     pl_.add_argument("--interval", type=float, default=10.0, help="seconds between polls")
     pl_.add_argument("--root", default="data/raw/opensky_live")
+    pl_.add_argument(
+        "--no-upload",
+        action="store_true",
+        help="spool locally only, even if a bucket is configured",
+    )
+    pl_.add_argument(
+        "--drain-timeout",
+        type=float,
+        default=30.0,
+        help="seconds to spend uploading the backlog on shutdown",
+    )
     pl_.set_defaults(func=cmd_collect_live)
 
     day2.register(sub)

@@ -1,6 +1,6 @@
 {
   "title": "AirOps Live Pipeline Health",
-  "description": "One screen, three questions in the order they matter: is data arriving, is it durable and leaving the host, and is it clean. Metric names come from project_description section 48. A gap in a series means NO MEASUREMENT, not zero -- gauges emit nothing when a value is unmeasurable, so an idle system and a broken one do not look alike.",
+  "description": "One screen, three questions in the order they matter: is data arriving, is it durable and leaving the host, and is it clean. Uploads are autonomous; pending and checkpoint lag returning to zero is what healthy looks like. Metric names come from project_description section 48. A gap in a series means NO MEASUREMENT, not zero -- gauges emit nothing when a value is unmeasurable, so an idle system and a broken one do not look alike.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
   "widgets": [
@@ -116,7 +116,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "**Is it durable, and is it leaving?**  Oldest pending segment is the best stall indicator: it rises without bound while counters merely go flat. Recovery truncations and CRC failures should be zero except immediately after a crash.",
+        "content": "**Is it durable, and is it leaving?**  Uploads are now autonomous -- the collector drains sealed segments while it polls. Oldest pending segment is the best stall indicator: it rises without bound while counters merely go flat. Retries rising with pending flat is a slow store; both rising is one that is down. Recovery truncations and CRC failures should be zero except immediately after a crash.",
         "background_color": "purple",
         "font_size": "14",
         "text_align": "left",
@@ -188,12 +188,19 @@
     },
     {
       "definition": {
-        "title": "Upload outcomes",
+        "title": "Upload outcomes and retries",
         "type": "timeseries",
         "requests": [
           {
             "q": "sum:airops_upload_attempts_total{*} by {outcome}.as_count()",
             "display_type": "bars"
+          },
+          {
+            "q": "sum:airops_upload_retries_total{*}.as_count()",
+            "display_type": "line",
+            "style": {
+              "palette": "warm"
+            }
           }
         ]
       },

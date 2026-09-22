@@ -31,6 +31,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -283,3 +285,160 @@ def configured_bucket() -> str | None:
     somewhere nobody is looking for it.
     """
     return os.environ.get("AIROPS_S3_BUCKET") or None
+
+
+# --- retry ---------------------------------------------------------------------
+
+# Bounded exponential backoff. The bound matters more than the exponent: an
+# unbounded curve means a store that was briefly unreachable is retried an hour
+# later, long after it came back, while the local disk fills.
+BASE_RETRY_S = 5.0
+MAX_RETRY_S = 300.0
+
+
+def backoff_delay(
+    consecutive_failures: int,
+    *,
+    base_s: float = BASE_RETRY_S,
+    max_s: float = MAX_RETRY_S,
+    rng: random.Random | None = None,
+) -> float:
+    """Delay before the next attempt, with FULL jitter.
+
+    Full jitter -- a uniform draw from [0, computed] rather than computed +- a
+    wobble -- because a deterministic curve means every retry after a shared
+    outage lands at the same instant. One collector does not stampede a store on
+    its own, but the property costs nothing and the alternative has to be
+    remembered later.
+
+    Returns 0 for a healthy loop, so the common path pays nothing.
+    """
+    if consecutive_failures <= 0:
+        return 0.0
+    ceiling = min(max_s, base_s * (2 ** (consecutive_failures - 1)))
+    return (rng or random).uniform(0.0, ceiling)
+
+
+class UploadLoop:
+    """Uploads sealed segments until told to stop.
+
+    Runs beside the poll loop rather than inside it. Uploading inline would put
+    network latency on the path between two polls, and a slow store would start
+    costing observations -- the one thing the collector must not trade away.
+
+    The spool is the handoff, and it is already crash-safe. Sealed segments are
+    immutable, so the only state this touches that anyone else does is the
+    checkpoint, which nothing else writes. No lock is needed and none is taken;
+    a seal in flight simply has no `.ok` marker yet and is not picked up.
+    """
+
+    def __init__(
+        self,
+        uploader: Uploader,
+        *,
+        idle_interval_s: float = 30.0,
+        base_retry_s: float = BASE_RETRY_S,
+        max_retry_s: float = MAX_RETRY_S,
+        rng: random.Random | None = None,
+        clock: Any = time,
+    ) -> None:
+        self.uploader = uploader
+        self.idle_interval_s = idle_interval_s
+        self.base_retry_s = base_retry_s
+        self.max_retry_s = max_retry_s
+        self._rng = rng
+        self._clock = clock
+        self.consecutive_failures = 0
+        self.cycles = 0
+        self.retries = 0
+
+    def run_cycle(self) -> int:
+        """One pass over everything pending. Returns how many failed.
+
+        A failure does not abort the pass: the next segment may well succeed,
+        and stopping early would let one poisoned segment block every other.
+        """
+        pending = self.uploader.pending()
+        self.cycles += 1
+        if not pending:
+            self.consecutive_failures = 0
+            return 0
+
+        failed = 0
+        for segment in pending:
+            if self.uploader.upload_one(segment) is None:
+                failed += 1
+
+        if failed:
+            self.consecutive_failures += 1
+            self.retries += failed
+            metrics.add(metrics.upload_retries, failed)
+        else:
+            self.consecutive_failures = 0
+        return failed
+
+    def wait(self, stop: threading.Event) -> None:
+        """Sleep until the next cycle, or until asked to stop.
+
+        Waits on the event rather than sleeping, so shutdown is immediate
+        instead of up to a full interval late.
+        """
+        delay = self.idle_interval_s
+        if self.consecutive_failures:
+            delay = backoff_delay(
+                self.consecutive_failures,
+                base_s=self.base_retry_s,
+                max_s=self.max_retry_s,
+                rng=self._rng,
+            )
+        stop.wait(max(0.0, delay))
+
+    def run(self, stop: threading.Event) -> None:
+        """Cycle until stopped. Never raises.
+
+        An exception escaping here would kill the upload thread silently and
+        leave the collector spooling into a backlog nobody was draining. Every
+        failure is already counted; this is the last line of defence.
+        """
+        while not stop.is_set():
+            try:
+                self.run_cycle()
+            except Exception as exc:
+                self.uploader.stats.record_failure(f"cycle_{type(exc).__name__}")
+                self.consecutive_failures += 1
+            self.wait(stop)
+
+    def drain(self, deadline_s: float = 30.0) -> int:
+        """A final pass on shutdown. Returns segments still pending afterwards.
+
+        Best effort and time-boxed. Anything left is safe on disk and will be
+        uploaded by the next run -- the checkpoint is what decides, not this.
+        """
+        started = self._clock.monotonic()
+        try:
+            while self.uploader.pending() and self._clock.monotonic() - started < deadline_s:
+                if self.run_cycle() == 0:
+                    break
+                # Back off here too. An earlier version looped with no delay,
+                # and against an unreachable store it spun as fast as the CPU
+                # allowed -- a measured run recorded 1,698 retries in 60 s,
+                # which is not retrying, it is hammering. The remaining
+                # deadline caps the wait so drain still finishes on time.
+                remaining = deadline_s - (self._clock.monotonic() - started)
+                if remaining <= 0:
+                    break
+                delay = backoff_delay(
+                    self.consecutive_failures,
+                    base_s=self.base_retry_s,
+                    max_s=self.max_retry_s,
+                    rng=self._rng,
+                )
+                self._stop_or_sleep(min(delay, remaining))
+        except Exception as exc:
+            self.uploader.stats.record_failure(f"drain_{type(exc).__name__}")
+        return len(self.uploader.pending())
+
+    def _stop_or_sleep(self, seconds: float) -> None:
+        """Sleep, unless the clock is a fake one that cannot."""
+        if seconds > 0 and hasattr(self._clock, "sleep"):
+            self._clock.sleep(seconds)

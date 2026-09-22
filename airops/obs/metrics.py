@@ -138,6 +138,15 @@ upload_failures = _meter.create_counter(
     description="Segment uploads that did not result in a checkpoint record, by reason.",
 )
 
+upload_retries = _meter.create_counter(
+    "airops_upload_retries_total",
+    description=(
+        "Upload attempts that failed and will be tried again. Distinct from upload_failures_total, "
+        "which counts the failures themselves: a rising retry count with a flat pending count is a "
+        "store that is slow, while both rising together is one that is down."
+    ),
+)
+
 upload_duration = _meter.create_histogram(
     "airops_upload_duration_seconds",
     unit="s",

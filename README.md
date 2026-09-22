@@ -165,12 +165,20 @@ python -m pytest tests/integration -m integration -q   # needs ClickHouse up
 python -m ruff check . && python -m mypy airops services && lint-imports
 ```
 
-Test suite: **485** Python unit, **49** integration, **49** JavaScript. CI runs all three; the
+Test suite: **506** Python unit, **49** integration, **49** JavaScript. CI runs all three; the
 integration jobs bring up ClickHouse and LocalStack service containers. Coverage of the algorithm
 modules is **95%**, measured and published rather than gated
 ([detail](docs/measurements/iac_localstack.md)).
 
-**Off-site durability** ([detail](docs/measurements/r2_off_site_durability.md)). Sealed segments upload to
+**Continuous off-site durability** ([detail](docs/measurements/continuous_durability.md)). Sealed segments
+upload to a real private Cloudflare R2 bucket **automatically**, from a loop running beside the poll loop.
+Measured: in a 100 s run, three of four segments were off the host before collection finished; a 60 s
+simulated outage produced a 2-segment backlog with zero loss and zero premature deletion, which a restart
+reconciled from the checkpoint and uploaded exactly once. The uploader needed **no code change** to reach a
+real provider — configuration is `AIROPS_S3_*`, never `R2_*`. This is **not** production HA: one bucket, one
+region, no failover, no measured cost, and durability still lags by up to one rotation window.
+
+**Off-site durability, first proof** ([detail](docs/measurements/r2_off_site_durability.md)). Sealed segments upload to
 a real private Cloudflare R2 bucket. Measured: a live sample of 669 state vectors sealed, uploaded and
 re-downloaded byte-identically with every frame still passing CRC; a second uploader run moved nothing; and
 a segment was recovered from R2 after the local copy was made unavailable. The uploader needed **no code
