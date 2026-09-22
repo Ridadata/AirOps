@@ -30,3 +30,12 @@ crash.log
 .coverage.*
 coverage.xml
 htmlcov/
+
+# Credentials. docker-compose reads .env automatically, which is exactly what
+# makes it easy to commit by accident -- it is never referenced explicitly, so
+# nothing reminds you it exists. The telemetry design has no path for a secret
+# to reach Python (see ADR-035 and the guard in test_observability.py); this
+# closes the one route that does not go through Python at all.
+.env
+.env.*
+!.env.example
