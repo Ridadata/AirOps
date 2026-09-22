@@ -118,7 +118,7 @@ is adjusted after seeing the result is not a gate.
 
 | Suite | Count | Runs in CI |
 |---|---|---|
-| Python unit | 469 | yes |
+| Python unit | 485 | yes |
 | Python integration | 40 | yes, against ClickHouse and LocalStack services |
 | JavaScript | 49 | yes, via pytest |
 

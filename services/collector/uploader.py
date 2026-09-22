@@ -246,17 +246,40 @@ class Uploader:
         return removed
 
 
-def s3_client(endpoint_url: str | None = None, region: str = "eu-central-1") -> Any:
+def s3_client(endpoint_url: str | None = None, region: str | None = None) -> Any:
     """A boto3 S3 client, pointed wherever the environment says.
 
-    Credentials come from the environment, never from this repository (NFR-07).
-    Against the LocalStack fixture they are the literal strings it expects and
-    authenticate to nothing.
+    **Provider-neutral on purpose.** The variables are `AIROPS_S3_*`, not
+    `R2_*` or `AWS_*`: the code knows it is talking to something S3-compatible
+    and nothing more. Cloudflare R2, a LocalStack container and a real S3 bucket
+    differ here only by an endpoint and a region, which is the entire reason the
+    uploader needed no changes to reach a real provider.
+
+    Credentials are read explicitly rather than left to boto3's ambient chain.
+    Falling through to `AWS_ACCESS_KEY_ID` or `~/.aws/credentials` would mean a
+    machine with unrelated AWS credentials silently authenticating somewhere
+    nobody intended -- and for an uploader, "somewhere nobody intended" is a
+    bucket you did not mean to write to.
+
+    Nothing here reads, logs or returns a secret value; NFR-07 holds.
     """
     import boto3
 
     return boto3.client(
         "s3",
         endpoint_url=endpoint_url or os.environ.get("AIROPS_S3_ENDPOINT"),
-        region_name=region,
+        # R2 requires the literal region "auto"; S3 wants a real one. The
+        # default suits the provider actually in use and is overridable.
+        region_name=region or os.environ.get("AIROPS_S3_REGION", "auto"),
+        aws_access_key_id=os.environ.get("AIROPS_S3_ACCESS_KEY_ID"),
+        aws_secret_access_key=os.environ.get("AIROPS_S3_SECRET_ACCESS_KEY"),
     )
+
+
+def configured_bucket() -> str | None:
+    """The bucket to upload into, or None if none is configured.
+
+    None rather than a default: guessing a bucket name is how data ends up
+    somewhere nobody is looking for it.
+    """
+    return os.environ.get("AIROPS_S3_BUCKET") or None

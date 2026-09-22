@@ -23,6 +23,7 @@ from pathlib import Path
 import polars as pl
 import pyarrow as pa
 
+from airops import env
 from airops.adapters.opensky_live import OpenSkyLiveAdapter
 from airops.adapters.opensky_sample import OpenSkySampleAdapter
 from airops.cli import day2, day3, metrics, replay
@@ -298,6 +299,11 @@ def main(argv: list[str] | None = None) -> int:
     pq.set_defaults(func=cmd_query)
 
     args = p.parse_args(argv)
+
+    # Before anything reads the environment. The real environment still wins --
+    # `.env` never overrides an injected value -- so this is a developer
+    # convenience that CI and a deployed process simply do not have.
+    env.load()
 
     # The ONE place telemetry is switched on. No-op unless an OTLP endpoint is
     # configured, so a laptop run and CI make no network calls and need no
