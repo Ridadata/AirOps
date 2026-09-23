@@ -124,6 +124,7 @@ def _register_gauges(root: Path, gap: gapmod.AcquisitionGap, guard: DiskGuard) -
     import shutil
 
     from airops.contracts.spool import OPEN_DIR, sealed_segments
+    from services.collector.health import collector_health
     from services.collector.uploader import CHECKPOINT_NAME, read_checkpoint
 
     def open_bytes() -> float | None:
@@ -173,7 +174,27 @@ def _register_gauges(root: Path, gap: gapmod.AcquisitionGap, guard: DiskGuard) -
     metrics.register_gauge("airops_spool_oldest_pending_seconds", oldest_pending_age)
     metrics.register_gauge("airops_checkpoint_lag_segments", lag)
     metrics.register_gauge("airops_source_freshness_seconds", freshness)
+
+    def health() -> float | None:
+        """The same answer `airops health` gives, as a number.
+
+        Derived from `collector_health` rather than recomputed, so the
+        dashboard and the command cannot drift apart -- and passed the same
+        guard the poll loop uses, because a fresh one would have forgotten the
+        hysteresis and would report a healthy disk while collection was paused.
+
+        The remote store is not probed. A metrics callback that made a network
+        call every export interval would turn the exporter into a client of
+        someone else's uptime, and the store already has its own signals in
+        pending segments and oldest pending age.
+        """
+        try:
+            return float(collector_health(root, guard=guard, probe_write=False).status.rank)
+        except OSError:
+            return None
+
     metrics.register_gauge("airops_disk_free_bytes", disk_free)
+    metrics.register_gauge("airops_health_status", health)
     metrics.register_gauge(
         "airops_disk_pressure_critical",
         lambda: 1.0 if guard.state is DiskState.CRITICAL else 0.0,

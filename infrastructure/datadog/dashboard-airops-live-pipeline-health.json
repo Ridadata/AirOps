@@ -1,9 +1,94 @@
 {
   "title": "AirOps Live Pipeline Health",
-  "description": "One screen, three questions in the order they matter: is data arriving, is it durable and leaving the host, and is it clean. Uploads are autonomous; pending and checkpoint lag returning to zero is what healthy looks like. Metric names come from project_description section 48. A gap in a series means NO MEASUREMENT, not zero -- gauges emit nothing when a value is unmeasurable, so an idle system and a broken one do not look alike.",
+  "description": "One screen, four questions in the order they matter: is it healthy, is data arriving, is it durable and leaving the host, and is it clean. Uploads are autonomous; pending and checkpoint lag returning to zero is what healthy looks like. Metric names come from project_description section 48. A gap in a series means NO MEASUREMENT, not zero -- gauges emit nothing when a value is unmeasurable, so an idle system and a broken one do not look alike.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
   "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "**Is it healthy right now?**\n\nThe same number `airops health` returns as an exit code, from the same function: 0 ok, 1 unknown, 2 degraded, 3 unhealthy. Degraded means something needs attention while collection continues; unhealthy means data is at risk now. Only unhealthy pages -- conflating them is how an operator learns to ignore amber.",
+        "background_color": "blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 1
+      },
+      "id": 100
+    },
+    {
+      "definition": {
+        "title": "Health (0 ok / 1 unknown / 2 degraded / 3 unhealthy)",
+        "type": "query_value",
+        "requests": [
+          {
+            "q": "max:airops_health_status{*}",
+            "aggregator": "last",
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 3,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">=",
+                "value": 2,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": ">=",
+                "value": 0,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "precision": 0
+      },
+      "layout": {
+        "x": 0,
+        "y": 1,
+        "width": 4,
+        "height": 3
+      },
+      "id": 101
+    },
+    {
+      "definition": {
+        "title": "Health over time (a flat 0 is what healthy looks like)",
+        "type": "timeseries",
+        "requests": [
+          {
+            "q": "max:airops_health_status{*}",
+            "display_type": "area"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 3",
+            "display_type": "error dashed",
+            "label": "pages: unhealthy"
+          },
+          {
+            "value": "y = 2",
+            "display_type": "warning dashed",
+            "label": "degraded"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 1,
+        "width": 8,
+        "height": 3
+      },
+      "id": 102
+    },
     {
       "definition": {
         "type": "note",
@@ -15,7 +100,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 0,
+        "y": 4,
         "width": 12,
         "height": 1
       },
@@ -44,7 +129,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 1,
+        "y": 5,
         "width": 6,
         "height": 3
       },
@@ -66,7 +151,7 @@
       },
       "layout": {
         "x": 6,
-        "y": 1,
+        "y": 5,
         "width": 6,
         "height": 3
       },
@@ -88,7 +173,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 4,
+        "y": 8,
         "width": 6,
         "height": 3
       },
@@ -107,7 +192,7 @@
       },
       "layout": {
         "x": 6,
-        "y": 4,
+        "y": 8,
         "width": 6,
         "height": 3
       },
@@ -124,7 +209,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 7,
+        "y": 11,
         "width": 12,
         "height": 1
       },
@@ -153,7 +238,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 8,
+        "y": 12,
         "width": 6,
         "height": 3
       },
@@ -180,7 +265,7 @@
       },
       "layout": {
         "x": 6,
-        "y": 8,
+        "y": 12,
         "width": 6,
         "height": 3
       },
@@ -206,7 +291,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 11,
+        "y": 15,
         "width": 4,
         "height": 3
       },
@@ -225,7 +310,7 @@
       },
       "layout": {
         "x": 4,
-        "y": 11,
+        "y": 15,
         "width": 4,
         "height": 3
       },
@@ -248,7 +333,7 @@
       },
       "layout": {
         "x": 8,
-        "y": 11,
+        "y": 15,
         "width": 4,
         "height": 3
       },
@@ -265,7 +350,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 14,
+        "y": 18,
         "width": 12,
         "height": 1
       },
@@ -294,7 +379,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 15,
+        "y": 19,
         "width": 6,
         "height": 3
       },
@@ -313,7 +398,7 @@
       },
       "layout": {
         "x": 6,
-        "y": 15,
+        "y": 19,
         "width": 6,
         "height": 3
       },
@@ -344,7 +429,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 18,
+        "y": 22,
         "width": 12,
         "height": 2
       },
@@ -367,7 +452,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 20,
+        "y": 24,
         "width": 12,
         "height": 2
       },

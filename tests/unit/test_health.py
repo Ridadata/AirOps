@@ -338,3 +338,75 @@ def test_health_writes_nothing_it_does_not_clean_up(tmp_path: Path) -> None:
     collector_health(tmp_path, now=NOW, guard=healthy_disk(tmp_path))
 
     assert sorted(p.name for p in tmp_path.rglob("*")) == before
+
+
+# --- the gauge the dashboard and the monitor both read ------------------------
+
+
+def test_the_gauge_and_the_exit_code_are_the_same_number(tmp_path: Path) -> None:
+    """One function, two consumers. `airops health` returns the rank as an exit
+    code and the collector exports it as a gauge, so a monitor firing at 3 and a
+    command exiting 2 can never mean different things."""
+    spool_with(tmp_path, sealed=1, observed_at=NOW - FRESHNESS_UNHEALTHY_S - 1)
+    health = collector_health(tmp_path, now=NOW, guard=healthy_disk(tmp_path))
+
+    assert health.status.rank == 3
+    assert health.exit_code == 2, "exit codes compress unknown into ok; the rank does not"
+
+
+def test_the_ranks_are_ordered_so_one_threshold_separates_them() -> None:
+    """The monitor pages at >= 3 and nothing else. That only works while
+    unhealthy is the largest rank and degraded sits strictly below it."""
+    assert Status.OK.rank < Status.UNKNOWN.rank < Status.DEGRADED.rank < Status.UNHEALTHY.rank
+    assert Status.UNHEALTHY.rank == 3
+
+
+def test_the_metrics_path_does_not_write_to_the_spool(tmp_path: Path) -> None:
+    """The gauge is read every export interval. A writability probe there would
+    add a write to a directory the uploader scans, to learn what the collector's
+    last append already proved."""
+    spool_with(tmp_path, sealed=1)
+    before = sorted(p.name for p in tmp_path.rglob("*"))
+
+    health = collector_health(tmp_path, now=NOW, guard=healthy_disk(tmp_path), probe_write=False)
+
+    assert sorted(p.name for p in tmp_path.rglob("*")) == before
+    assert check(health, "spool").status is Status.OK
+    assert "not probed" in check(health, "spool").detail, "the caller is not told what was skipped"
+
+
+def test_a_paused_collector_reports_unhealthy_through_the_gauge(tmp_path: Path) -> None:
+    """The disk-pressure state reaches the monitor through health rather than
+    through its own alert. Monitor B pages while there is still headroom; this
+    is what fires once collection has actually stopped."""
+    from services.collector.diskguard import CRITICAL_BYTES
+
+    spool_with(tmp_path, sealed=0, observed_at=NOW)
+    guard = FakeDisk(tmp_path, CRITICAL_BYTES // 2)
+    health = collector_health(tmp_path, now=NOW, guard=guard, probe_write=False)
+
+    assert health.status.rank == 3
+
+
+def test_the_gauge_reuses_the_collectors_guard(tmp_path: Path) -> None:
+    """A fresh guard would have forgotten the hysteresis and would report a
+    healthy disk while collection was still paused -- the dashboard would show
+    green through the one event it exists to make visible."""
+    from services.collector.diskguard import CRITICAL_BYTES, DiskState
+
+    spool_with(tmp_path, sealed=0, observed_at=NOW)
+    guard = FakeDisk(tmp_path, CRITICAL_BYTES // 2)
+    guard.check()
+
+    # Space came back, but not enough to resume. The guard is still paused.
+    guard.free = CRITICAL_BYTES + 1
+    assert guard.check().state is DiskState.CRITICAL
+
+    shared = collector_health(tmp_path, now=NOW, guard=guard, probe_write=False)
+    fresh = collector_health(tmp_path, now=NOW, guard=FakeDisk(tmp_path, CRITICAL_BYTES + 1))
+
+    assert shared.status.rank == 3, "the shared guard lost the pause"
+    assert fresh.status.rank < 3, (
+        "the fixture no longer distinguishes the two; the point is that a fresh guard "
+        "reads the same free space and reports DEGRADED while collection is stopped"
+    )

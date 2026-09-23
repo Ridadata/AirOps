@@ -57,6 +57,9 @@ asserts no source file mentions one, so none can be logged.
 | `airops_upload_duration_seconds` | histogram | §48.1 |
 | `airops_upload_bytes_total` | counter | new |
 | `airops_disk_free_bytes` | gauge | §48.1 |
+| `airops_disk_pressure_critical` | gauge | new (ADR-038) |
+| `airops_upload_retries_total` | counter | new (ADR-037) |
+| `airops_health_status` | gauge | new (ADR-039) |
 
 **Gauges read the filesystem at collection time**, not a counter in memory. A
 restarted collector therefore reports the truth on its first export instead of
@@ -112,29 +115,152 @@ in for the exporter:
 | `airops_disk_free_bytes` | 17,544,212,480 |
 | `airops_poll_duration_seconds` | sum 2.76 s over 4 |
 
-## Alerts — three, deliberately
+## Alerts — four, deliberately
 
-§48.4 pre-registered both the list and the reason for its length: *"Alert
-fatigue is the failure mode that kills single-operator systems, and the alert
-list is deliberately shorter than the metric list."*
+ADR-039. §48.4 pre-registered both the list and the reason for its length:
+*"Alert fatigue is the failure mode that kills single-operator systems, and the
+alert list is deliberately shorter than the metric list."* Four failure classes,
+four monitors, and nothing fires on a transient.
 
-| Monitor | Condition | Why it pages |
-|---|---|---|
-| Acquisition stopped | freshness > 5 min | A live observation not captured is gone for good |
-| Uploads stalled | oldest pending > 15 min (3 rotation windows) | Data is safe locally, but off-host durability has stopped |
-| Spool volume filling | disk free < 2 GiB | Raw is never deleted to reclaim space, so this cannot self-resolve. Pages a day before collection pauses at 1 GiB (ADR-038) |
+| | Monitor | Condition | Fires after | Why it pages |
+|---|---|---|---|---|
+| **A** | collector stale | freshness > 5 min, sustained 5 min | ~10 min | A live observation not captured is gone for good |
+| **B** | spool disk critical | free < 2 GiB | a day before the pause | Raw is never deleted to reclaim space, so this cannot self-resolve |
+| **C** | remote durability degraded | oldest pending > 15 min | 3 rotation windows | Data is safe locally; off-host durability has stopped |
+| **D** | collector unhealthy | `airops_health_status` >= 3, sustained 15 min | 15 min | The catch-all, including a collector that has PAUSED itself |
 
-§48.4's fourth — credit exhaustion — is **absent, not approximated**. It needs
-OAuth credit accounting that does not exist (FR-01 is still partial), and a
-monitor on a metric nobody emits would be worse than none.
+### Why each is shaped the way it is
 
-**"Uploads stalled" alerts on AGE, not on a failure count**, because a stalled
-uploader that stops trying produces no failures at all: a flat counter looks
-identical to a healthy idle one, while age rises without bound.
+**Aggregation direction is the difference between "sustained" and "touched
+once".** Freshness, pending age and health all *rise* during a fault, so `min`
+over the window means the condition held throughout; `max` would fire on a
+single delayed export and then stay lit for the whole window after recovery.
+Free disk only *falls* — raw is never deleted to reclaim space — so `max` below
+the threshold is already the most generous reading in the window.
 
-**"Acquisition stopped" has `notify_no_data: true`**; the others do not. A
-collector reporting nothing is the exact condition that alert exists for,
-whereas no data for "oldest pending" means nothing is pending, which is good.
+Every monitor sets `require_full_window`. A partially populated window can
+otherwise page someone for a condition nobody has observed long enough to
+believe.
+
+**B pages BEFORE the collector pauses.** Its critical threshold is the guard's
+*resume* threshold (2 GiB), so the alert arrives with roughly a day of headroom
+above the 1 GiB pause. The paused state is covered by **D**, where it belongs: a
+collector that has stopped taking data is an unhealthy collector, and routing it
+through health avoids a fifth monitor saying the same thing twice.
+
+**C alerts on AGE, not a failure count**, because a stalled uploader that stops
+trying produces no failures at all: a flat counter looks identical to a healthy
+idle one, while age rises without bound.
+
+**Only A alerts on no data.** A collector reporting nothing is exactly what it
+exists for. Elsewhere no data means nothing is pending or nothing is wrong, and
+paging on that makes a healthy idle system indistinguishable from a fault.
+
+**Degraded never pages.** `airops_health_status` is 2 for degraded and 3 for
+unhealthy, and only 3 alerts. Degraded means the system is still collecting and
+something needs attention; conflating the two is how an operator learns to
+ignore the amber one.
+
+§48.4's fourth original alert — credit exhaustion — is still **absent, not
+approximated**. It needs OAuth credit accounting that does not exist (FR-01 is
+partial), and a monitor on a metric nobody emits would be worse than none.
+
+## Applying the definitions
+
+```bash
+python scripts/apply_datadog.py --dry-run      # no credentials needed
+DD_API_KEY=... DD_APP_KEY=... AIROPS_DD_NOTIFY=@you python scripts/apply_datadog.py
+```
+
+Idempotent **without state**: every object is matched by name, updated when it
+exists and created when it does not. The Terraform provider was rejected for
+five objects — it would bring a second state file, and state is the part of
+Terraform that costs something to own (ADR-039).
+
+The script lives in `scripts/`, the same side of the boundary as
+`docker-compose.yml`. It names the vendor, reads its credentials and calls its
+API; a test asserts that nothing under `airops/` or `services/` mentions it.
+
+**No notification handle is committed.** Messages carry `@AIROPS_NOTIFY`,
+substituted from `AIROPS_DD_NOTIFY`. With nothing set the block is *removed*
+rather than shipped — a monitor notifying a handle nobody owns is an alert that
+fires into the void, which is worse than one honestly in-app only, because it
+looks configured.
+
+## What the tests hold
+
+`tests/unit/test_datadog_assets.py` cannot query the backend. It checks what
+actually goes wrong, both of which fail **silently**:
+
+- **A monitor or widget naming a metric the code no longer emits.** It never
+  fires, and its green tick is indistinguishable from a healthy system.
+- **A threshold tuned in the code and left stale in the alert.** The disk
+  threshold is asserted against `RESUME_BYTES`, pending age against
+  `MAX_SEGMENT_SECONDS`, and health against `Status.UNHEALTHY.rank`.
+
+Plus the alert discipline itself: four monitors, every one with a window of at
+least five minutes and `require_full_window`, the right aggregation direction
+for each signal, `notify_no_data` on A alone, and no committed handle.
+
+Eight mutations injected, eight caught:
+
+| Mutation | Caught by |
+|---|---|
+| a monitored metric renamed | `test_every_monitor_queries_a_metric_that_is_emitted` |
+| the health metric renamed | same |
+| disk alert moved below the pause threshold | `test_the_disk_threshold_pages_before_collection_pauses` |
+| stale alert set to fire on one spike | `test_the_rising_signals_use_min_and_the_falling_one_uses_max` |
+| alert allowed to fire on a partial window | `test_no_monitor_fires_on_a_transient_failure` |
+| degraded starts paging | `test_degraded_does_not_page` |
+| a real handle committed | `test_no_notification_handle_is_committed` |
+| a dead collector stops alerting | `test_only_the_acquisition_monitor_alerts_on_no_data` |
+
+## Measured — what actually reaches the agent
+
+Three hops, and only two of them are proved here.
+
+**Hop 1, application to OTLP.** A local sink captured the real export through
+`airops/obs/export.py`: **one payload, 2,474 bytes, 11 `airops_*` metric
+names**, carrying `service.name` and `deployment.environment`. Every metric the
+four monitors query was on the wire, including `airops_health_status`.
+
+**Hop 2, OTLP to agent.** That exact payload replayed at the agent's receiver:
+**HTTP 200**, 2,474 bytes accepted. `agent status` reports `OTLP — Status:
+Enabled, Collector status: Running`.
+
+**Hop 3, agent to account: NOT PROVED.** Querying the backend needs an
+Application Key, which does not exist yet. Nothing here claims the metrics
+appeared in Datadog.
+
+### The disk-pressure policy fired, unplanned
+
+During this milestone the host's free space fell below the critical threshold on
+its own, and ADR-038's policy ran for real on a live R2 run:
+
+```
+upload:       1 segment(s), 133,413 bytes, 0 retries
+polls:        4/4
+states:       1,021
+completeness: 100.0%
+disk:         5 poll(s) SKIPPED -- free space critical, collection paused while uploads drained
+failures:     disk_critical=5
+```
+
+and `airops health` reported it:
+
+```
+disk   unhealthy   842 MiB free (~7.6 days): collection PAUSED, uploads continue; resumes above 2,048 MiB
+```
+
+Every part behaved as designed: collection paused, **uploads kept draining**,
+nothing was deleted, the skipped polls were counted rather than dropped, and the
+health surface named the cause. This was not a staged test.
+
+It also exposed a defect of my own making: wiring the guard into the poll loop
+had made **every collector unit test read the host's free disk**, so five tests
+named after user agents and bounding boxes failed for a reason none of them
+mentioned. Fixed with an explicit test guard, and pinned by
+`test_the_collector_suite_does_not_depend_on_the_hosts_free_disk`.
 
 ## Limitations
 
@@ -151,3 +277,31 @@ whereas no data for "oldest pending" means nothing is pending, which is good.
 - **No alert has ever fired.** The thresholds are pre-registered and reasoned,
   not tuned against observed behaviour, and the first real incident may show one
   of them to be wrong.
+- **Nothing has been applied to the account.** Creating a dashboard or a monitor
+  needs an Application Key, which does not exist yet. The definitions are
+  verified against the code and dry-run; the API has never accepted them.
+- **The last hop is unproved.** Metrics are shown on the wire and accepted by
+  the agent with HTTP 200. Whether they arrive in the account needs the same
+  Application Key to check.
+- **No alert can reach anyone.** `AIROPS_DD_NOTIFY` is unset, so monitors would
+  be created in-app only. That is deliberate — a committed handle either leaks
+  an address or pages nobody — but it means alerting is not yet wired to a
+  person.
+- **Idempotent by NAME.** Rename a monitor in the JSON and the apply script
+  creates a second one rather than renaming the first. For five objects a manual
+  delete is cheaper than the machinery to avoid it.
+
+## What is proved, and what is not
+
+Kept separate on purpose, because these are different claims:
+
+| Claim | Status |
+|---|---|
+| Local resilience: spool, crash recovery, disk policy, health | **proven** — measured, mutation-tested |
+| R2 off-site durability | **proven** — real bucket, real uploads, verified read-back |
+| Metrics reach the agent | **proven** — on the wire, HTTP 200 |
+| Metrics reach the Datadog account | **not proven** — needs an Application Key |
+| Dashboard and monitors exist in Datadog | **not done** — definitions only |
+| systemd unit execution | **not proven** — units written and reviewed, never run |
+| Production HA | **not claimed** — one process, one bucket, one region |
+| G6 (IaC for the real bucket) | **still partial** — not Terraform-managed, no destroy, no cost measured |

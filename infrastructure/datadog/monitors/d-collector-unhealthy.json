@@ -1,0 +1,21 @@
+{
+  "name": "AirOps D: collector unhealthy",
+  "type": "metric alert",
+  "query": "min(last_15m):max:airops_health_status{*} >= 3",
+  "message": "The collector has reported UNHEALTHY continuously for 15 minutes.\n\nUnhealthy means data is at risk now, as distinct from degraded, which means something needs attention while collection continues. Only the first pages.\n\nThis is the catch-all: it fires for a spool that cannot be written, a collector that has stopped polling, an upload backlog that has stalled, or a disk that has crossed into critical and PAUSED collection -- which is the one case where the collector has deliberately stopped taking data.\n\nRun `airops health` to see which check is responsible. It reads the spool on disk rather than the process, so it answers even when the collector is gone.\n\nFifteen minutes because the individual checks are already sustained conditions; this layer exists to catch what the other three do not, not to fire before them.\n\n{{#is_alert}}@AIROPS_NOTIFY{{/is_alert}}",
+  "tags": [
+    "service:airops-collector",
+    "team:airops",
+    "severity:page"
+  ],
+  "options": {
+    "thresholds": {
+      "critical": 3,
+      "warning": 2
+    },
+    "notify_no_data": false,
+    "renotify_interval": 120,
+    "require_full_window": true,
+    "evaluation_delay": 60
+  }
+}

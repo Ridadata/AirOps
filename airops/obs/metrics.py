@@ -248,6 +248,17 @@ source_freshness = _meter.create_observable_gauge(
     description="Seconds since the newest durably spooled observation.",
 )
 
+health_status = _meter.create_observable_gauge(
+    "airops_health_status",
+    callbacks=[_observe("airops_health_status")],
+    description=(
+        "Worst health check, as a rank: 0 ok, 1 unknown, 2 degraded, 3 unhealthy. Ordered so a "
+        "single threshold separates 'needs attention' from 'data is at risk now'; the numbers are "
+        "the same ones `airops health` returns as an exit code, from the same function, so the "
+        "dashboard and the command can never disagree."
+    ),
+)
+
 disk_critical = _meter.create_observable_gauge(
     "airops_disk_pressure_critical",
     callbacks=[_observe("airops_disk_pressure_critical")],

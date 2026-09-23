@@ -17,6 +17,7 @@ from airops.contracts.adapter import BoundingBox
 from airops.contracts.spool import SEALED_DIR, read_frames
 from services.collector import collector as collector_module
 from services.collector.collector import CollectionStats, collect
+from services.collector.diskguard import DiskGuard
 
 BBOX = BoundingBox(lat_min=50.0, lat_max=54.0, lon_min=3.0, lon_max=8.0)
 
@@ -34,12 +35,26 @@ class FakeClock:
         self.now += seconds
 
 
+def never_pauses(root: Path) -> DiskGuard:
+    """A real guard whose thresholds no filesystem can fall below.
+
+    Without this every test here reads the HOST's free disk, and the suite
+    starts failing on a developer machine that happens to be full -- which is
+    how this was found: collection paused, no request was made, and tests named
+    after user agents and bounding boxes failed for a reason nothing in them
+    mentioned. A unit test must not depend on the disk it runs on. Tests that
+    are ABOUT disk pressure inject their own guard.
+    """
+    return DiskGuard(root, low_bytes=0, critical_bytes=-1, resume_bytes=0)
+
+
 def run_with(responses, tmp_path: Path, duration_s: float = 30.0, **kwargs) -> CollectionStats:
     """Drive `collect` against scripted responses.
 
     The scripted list is consumed in order; the last entry repeats, so a test
     only has to describe the part it cares about.
     """
+    kwargs.setdefault("guard", never_pauses(tmp_path))
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:

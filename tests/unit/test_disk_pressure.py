@@ -264,3 +264,28 @@ def test_a_paused_collector_still_leaves_the_backlog_alone(tmp_path: Path) -> No
     run_with([ok()], tmp_path, duration_s=30.0, guard=guard)
 
     assert victim.exists(), "a pending segment was removed under disk pressure"
+
+
+def test_the_collector_suite_does_not_depend_on_the_hosts_free_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REGRESSION, found the hard way.
+
+    Wiring the guard into the poll loop made every collector test read the
+    HOST's free space. On a developer machine that had dropped below the
+    critical threshold, collection paused and tests named after user agents and
+    bounding boxes failed for a reason nothing in them mentioned.
+
+    A unit test must not depend on the disk it runs on. This drives the case by
+    telling the filesystem there is nothing left.
+    """
+    import shutil
+
+    monkeypatch.setattr(
+        shutil, "disk_usage", lambda _: shutil._ntuple_diskusage(total=1, used=1, free=0)
+    )
+
+    stats = run_with([ok()], tmp_path, duration_s=30.0)
+
+    assert stats.polls_attempted == 3, "the default guard is reading the real filesystem"
+    assert stats.polls_skipped_disk == 0

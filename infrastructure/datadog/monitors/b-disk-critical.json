@@ -1,0 +1,20 @@
+{
+  "name": "AirOps B: spool disk critical",
+  "type": "metric alert",
+  "query": "max(last_15m):min:airops_disk_free_bytes{*} < 2147483648",
+  "message": "Less than 2 GiB free on the spool volume.\n\nThis pages BEFORE anything is lost, deliberately: the collector pauses collecting at 1 GiB (ADR-038), and a paused collector is a recorded gap in the data. There is roughly a day of headroom between this alert and that pause.\n\nSection 22.2 is explicit that raw is NEVER deleted to reclaim space, so this cannot be resolved by cleaning up the spool. Either uploads have stalled and the backlog is growing -- monitor C -- or the volume needs more room.\n\nMeasured consumption is 95-116 MB/day uncompressed, so a healthy collector does not approach this; reaching it means something upstream already went wrong.\n\nIf collection has already paused, `airops_disk_pressure_critical` is 1.\n\n{{#is_alert}}@AIROPS_NOTIFY{{/is_alert}}",
+  "tags": [
+    "service:airops-collector",
+    "team:airops",
+    "severity:page"
+  ],
+  "options": {
+    "thresholds": {
+      "critical": 2147483648,
+      "warning": 4294967296
+    },
+    "notify_no_data": false,
+    "renotify_interval": 240,
+    "require_full_window": true
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "AirOps C: remote durability degraded",
+  "type": "metric alert",
+  "query": "min(last_15m):max:airops_spool_oldest_pending_seconds{*} > 900",
+  "message": "A sealed segment has been waiting over 15 minutes to upload -- THREE rotation windows, now that segments seal every 5 minutes.\n\nData is still safe: it is on local disk, and nothing deletes an unconfirmed segment. What has stopped is off-host durability, so the exposure window is growing.\n\nOne window of waiting is normal -- a segment cannot upload before it is sealed. Three means the uploader is not keeping up with a writer that produces one segment every five minutes.\n\nAGE is alerted on rather than a failure count, because a stalled uploader that stops trying produces no failures at all: a flat counter looks identical to a healthy idle one, while age rises without bound.\n\nNO DATA is not an alert here: nothing pending means nothing is waiting, which is the healthy state.\n\nCheck `airops_upload_failures_total{reason}` and `airops_upload_retries_total`, or run `airops health --probe-remote`.\n\n{{#is_alert}}@AIROPS_NOTIFY{{/is_alert}}",
+  "tags": [
+    "service:airops-collector",
+    "team:airops",
+    "severity:page"
+  ],
+  "options": {
+    "thresholds": {
+      "critical": 900,
+      "warning": 600
+    },
+    "notify_no_data": false,
+    "renotify_interval": 120,
+    "require_full_window": true,
+    "evaluation_delay": 60
+  }
+}

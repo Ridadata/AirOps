@@ -1,0 +1,22 @@
+{
+  "name": "AirOps A: collector stale",
+  "type": "metric alert",
+  "query": "min(last_5m):max:airops_source_freshness_seconds{*} > 300",
+  "message": "No durable observation for over 5 minutes, sustained for 5 more.\n\nThis is the one that matters: a live observation not captured is gone for good, unlike the archive, which can be re-fetched.\n\nCheck, in order: is the collector process alive; is OpenSky reachable; is the spool volume writable. `airops health` names which, and works on a collector that is already dead. `airops_poll_attempts_total{outcome}` separates a network failure from a spool failure.\n\nNO DATA also alerts here, deliberately: a collector reporting nothing is the exact condition this exists for.\n\nSection 48.4 pre-registered this threshold.\n\n{{#is_alert}}@AIROPS_NOTIFY{{/is_alert}}",
+  "tags": [
+    "service:airops-collector",
+    "team:airops",
+    "severity:page"
+  ],
+  "options": {
+    "thresholds": {
+      "critical": 300,
+      "warning": 120
+    },
+    "notify_no_data": true,
+    "no_data_timeframe": 15,
+    "renotify_interval": 60,
+    "require_full_window": true,
+    "evaluation_delay": 60
+  }
+}

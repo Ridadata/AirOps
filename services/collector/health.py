@@ -113,7 +113,7 @@ def _polling(root: Path, now: float) -> Check:
     return Check("polling", status, f"{note}; newest observation {age:,.0f}s ago", age)
 
 
-def _spool(root: Path, guard: DiskGuard) -> list[Check]:
+def _spool(root: Path, guard: DiskGuard, *, probe_write: bool) -> list[Check]:
     checks: list[Check] = []
 
     if not root.exists():
@@ -133,15 +133,23 @@ def _spool(root: Path, guard: DiskGuard) -> list[Check]:
         )
         return checks
 
-    probe = root / OPEN_DIR / ".health-probe"
-    try:
-        probe.write_bytes(b"")
-        probe.unlink()
-        checks.append(Check("spool", Status.OK, "spool is present and writable"))
-    except OSError as exc:
-        # The one that matters most: an unwritable spool means every observation
-        # from here on is lost, whatever else looks fine.
-        checks.append(Check("spool", Status.UNHEALTHY, f"spool is not writable: {exc.strerror}"))
+    if not probe_write:
+        # The collector asking about itself is already writing to this
+        # directory; a second probe every export interval would add a write to
+        # the hot path to learn what the last append already proved.
+        checks.append(Check("spool", Status.OK, "spool is present (writability not probed)"))
+    else:
+        probe = root / OPEN_DIR / ".health-probe"
+        try:
+            probe.write_bytes(b"")
+            probe.unlink()
+            checks.append(Check("spool", Status.OK, "spool is present and writable"))
+        except OSError as exc:
+            # The one that matters most: an unwritable spool means every
+            # observation from here on is lost, whatever else looks fine.
+            checks.append(
+                Check("spool", Status.UNHEALTHY, f"spool is not writable: {exc.strerror}")
+            )
 
     reading = guard.check()
     status = {
@@ -215,13 +223,14 @@ def collector_health(
     client: Any = None,
     now: float | None = None,
     guard: DiskGuard | None = None,
+    probe_write: bool = True,
 ) -> Health:
     """The whole picture. Overall status is the worst single check."""
     moment = now if now is not None else time.time()
     root = Path(root)
 
     checks = [_polling(root, moment)]
-    checks += _spool(root, guard or DiskGuard(root))
+    checks += _spool(root, guard or DiskGuard(root), probe_write=probe_write)
     checks += _backlog(root, moment)
     checks.append(_remote(bucket, client))
 
