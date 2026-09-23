@@ -224,15 +224,27 @@ def collector_health(
     now: float | None = None,
     guard: DiskGuard | None = None,
     probe_write: bool = True,
+    include_remote: bool = True,
 ) -> Health:
     """The whole picture. Overall status is the worst single check."""
     moment = now if now is not None else time.time()
     root = Path(root)
 
+    # `include_remote=False` is for the metrics path. Left in, the store is
+    # permanently UNKNOWN there -- the gauge does not probe the network -- so the
+    # worst-check rule would pin the exported value at UNKNOWN forever and the
+    # healthy reading of 0 would be unreachable. A structurally permanent
+    # UNKNOWN carries no information; what it does is make the dashboard's green
+    # state impossible and teach the reader to ignore the number.
+    #
+    # Nothing is hidden by dropping it: the store's health already reaches the
+    # gauge through pending segments and oldest pending age, which is what
+    # monitor C watches.
     checks = [_polling(root, moment)]
     checks += _spool(root, guard or DiskGuard(root), probe_write=probe_write)
     checks += _backlog(root, moment)
-    checks.append(_remote(bucket, client))
+    if include_remote:
+        checks.append(_remote(bucket, client))
 
     worst = max(checks, key=lambda c: c.status.rank).status
     return Health(status=worst, checks=checks)

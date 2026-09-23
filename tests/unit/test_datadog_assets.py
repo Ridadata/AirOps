@@ -278,3 +278,63 @@ def test_the_placeholder_is_never_shipped_as_written() -> None:
         os.environ.pop("AIROPS_DD_NOTIFY", None)
         if previous is not None:
             os.environ["AIROPS_DD_NOTIFY"] = previous
+
+
+def test_no_widget_asks_for_a_percentile() -> None:
+    """MEASURED DEFECT, found only by querying the real account.
+
+    The latency widget shipped as `p95:airops_upload_duration_seconds`. OTLP
+    histograms do arrive as Datadog `distribution` metrics, but `p95:` on one
+    returns a configuration error -- `missing_aggregation` -- until percentile
+    aggregations are enabled per metric in the backend, which is a separate,
+    billed setting.
+
+    So the panel rendered EMPTY, and an empty latency panel reads as "no uploads
+    happened" rather than "this query never worked". `avg:` and `max:` are
+    queryable by default and say the same thing about a single-digit series.
+    """
+    offenders = [
+        f"{w['definition'].get('title', '(untitled)')}: {q}"
+        for w in dashboard()["widgets"]
+        for q in queries(w)
+        if re.search(r"\bp\d{2,3}:", q)
+    ]
+    assert not offenders, (
+        "a widget asks for a percentile aggregation, which is unconfigured by default "
+        "and renders an empty panel:\n" + "\n".join(offenders)
+    )
+
+
+def test_the_percentile_guard_would_catch_a_reintroduction() -> None:
+    assert re.search(r"\bp\d{2,3}:", "p95:airops_upload_duration_seconds{*}")
+    assert re.search(r"\bp\d{2,3}:", "p999:x{*}")
+    assert not re.search(r"\bp\d{2,3}:", "avg:airops_upload_duration_seconds{*}")
+
+
+def test_a_healthy_collector_can_report_zero(tmp_path: Path) -> None:
+    """MEASURED DEFECT, also found in the account: the exported gauge sat at 1
+    (UNKNOWN) on a perfectly healthy collector, because the metrics path does
+    not probe the object store and the worst-check rule picked that up.
+
+    A structurally permanent UNKNOWN carries no information. What it does is make
+    the dashboard's green state unreachable and teach the reader to ignore the
+    number.
+    """
+    import json as jsonlib
+
+    from services.collector.health import collector_health
+    from services.collector.spool import Spool
+    from tests.unit.test_disk_pressure import PLENTY, FakeDisk
+
+    spool = Spool(tmp_path)
+    spool.append(jsonlib.dumps({"time": 1_700_000_000}).encode())
+    spool.seal()
+
+    health = collector_health(
+        tmp_path,
+        now=1_700_000_005,
+        guard=FakeDisk(tmp_path, PLENTY),
+        probe_write=False,
+        include_remote=False,
+    )
+    assert health.status.rank == 0, f"a healthy collector exports {health.status.rank}, not 0"

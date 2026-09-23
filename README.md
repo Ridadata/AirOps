@@ -174,7 +174,7 @@ python -m pytest tests/integration -m integration -q   # needs ClickHouse up
 python -m ruff check . && python -m mypy airops services && lint-imports
 ```
 
-Test suite: **583** Python unit, **51** integration, **49** JavaScript. CI runs all three; the
+Test suite: **586** Python unit, **51** integration, **49** JavaScript. CI runs all three; the
 integration jobs bring up ClickHouse and LocalStack service containers. Coverage of the algorithm
 modules is **95%**, measured and published rather than gated
 ([detail](docs/measurements/iac_localstack.md)).

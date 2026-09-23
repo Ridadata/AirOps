@@ -34,6 +34,10 @@ from typing import Any
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from airops import env  # noqa: E402  -- after sys.path, so this runs uninstalled
+
 DEFINITIONS = ROOT / "infrastructure" / "datadog"
 DEFAULT_SITE = "us5.datadoghq.com"
 
@@ -144,6 +148,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--site", default=os.environ.get("DD_SITE", DEFAULT_SITE))
     args = parser.parse_args(argv)
+
+    # The same loader the CLI uses. Without this the documented workflow -- put
+    # both keys in .env -- silently would not work, and the script would report
+    # them missing while they sat in the file it told you to put them in. The
+    # real environment still wins, so CI and a shell export are unaffected.
+    env.load()
 
     to_apply = dashboards() + monitors()
     if not to_apply:

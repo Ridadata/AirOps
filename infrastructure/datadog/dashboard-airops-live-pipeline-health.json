@@ -299,11 +299,15 @@
     },
     {
       "definition": {
-        "title": "Upload latency p95 (s)",
+        "title": "Upload latency (s, avg and max)",
         "type": "timeseries",
         "requests": [
           {
-            "q": "p95:airops_upload_duration_seconds{*}",
+            "q": "avg:airops_upload_duration_seconds{*}",
+            "display_type": "line"
+          },
+          {
+            "q": "max:airops_upload_duration_seconds{*}",
             "display_type": "line"
           }
         ]

@@ -118,7 +118,7 @@ is adjusted after seeing the result is not a gate.
 
 | Suite | Count | Runs in CI |
 |---|---|---|
-| Python unit | 583 | yes |
+| Python unit | 586 | yes |
 | Python integration | 51 | yes, against ClickHouse and LocalStack services |
 | JavaScript | 49 | yes, `node --test` in its own job |
 

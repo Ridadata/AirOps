@@ -172,6 +172,19 @@ python scripts/apply_datadog.py --dry-run      # no credentials needed
 DD_API_KEY=... DD_APP_KEY=... AIROPS_DD_NOTIFY=@you python scripts/apply_datadog.py
 ```
 
+**Applied.** One dashboard and four monitors now exist in the account:
+
+| Object | Id |
+|---|---|
+| dashboard `AirOps Live Pipeline Health` | `6bt-x97-vz3` |
+| A: collector stale | `22678508` |
+| B: spool disk critical | `22678509` |
+| C: remote durability degraded | `22678510` |
+| D: collector unhealthy | `22678511` |
+
+Idempotency is measured, not asserted: the second run reported `updated` against
+those same five ids rather than creating duplicates.
+
 Idempotent **without state**: every object is matched by name, updated when it
 exists and created when it does not. The Terraform provider was rejected for
 five objects — it would bring a second state file, and state is the part of
@@ -228,9 +241,63 @@ four monitors query was on the wire, including `airops_health_status`.
 **HTTP 200**, 2,474 bytes accepted. `agent status` reports `OTLP — Status:
 Enabled, Collector status: Running`.
 
-**Hop 3, agent to account: NOT PROVED.** Querying the backend needs an
-Application Key, which does not exist yet. Nothing here claims the metrics
-appeared in Datadog.
+**Hop 3, agent to account: PROVED.** With an Application Key in place, the
+backend was queried directly. **18 `airops_*` metrics active** in the account
+after a 200-second live run (20/20 polls, 3,845 state vectors), and every
+watched metric returned real points:
+
+| Metric | Points | Last value |
+|---|---|---|
+| `airops_health_status` | 11 | 0.0 |
+| `airops_source_freshness_seconds` | 11 | 24.6 |
+| `airops_disk_free_bytes` | 11 | 19,643,174,912 |
+| `airops_poll_duration_seconds` | 9 | 0.459 |
+| `airops_spool_pending_segments` | 11 | 0.0 |
+| `airops_checkpoint_lag_segments` | 11 | 0.0 |
+| `airops_disk_pressure_critical` | 11 | 0.0 |
+
+Four counters returned nothing — `airops_upload_retries_total`,
+`airops_spool_recovery_truncations_total`, `airops_spool_crc_failures_total` —
+because **they were never incremented**, and a counter with no increments emits
+nothing. That is the absence-is-not-zero rule reaching all the way to the
+backend: an empty series means "this never happened", which a zero would have
+misrepresented as "measured, and it was none".
+
+### Two defects only a real account could reveal
+
+Both would have rendered an empty panel, and an empty panel reads as "nothing
+happened" rather than "this never worked".
+
+**1. The latency widget asked for a percentile.** It shipped as
+`p95:airops_upload_duration_seconds`. OTLP histograms *do* arrive as Datadog
+`distribution` metrics — confirmed from the metric metadata — but `p95:` on one
+returns `configuration error :: type: missing_aggregation`, because percentile
+aggregations must be enabled per metric in the backend and are billed
+separately. `avg:` and `max:` work by default and were measured returning real
+values. `test_no_widget_asks_for_a_percentile` now rejects the whole class.
+
+**2. A healthy collector exported `1`, not `0`.** The metrics path does not
+probe the object store, so that check was permanently `UNKNOWN`, and the
+worst-check rule pinned the exported gauge at rank 1 forever. The dashboard's
+green state was unreachable. Fixed by excluding the remote check from the
+metrics path — nothing is hidden, because the store already reaches the gauge
+through pending segments and oldest pending age — and verified in the account:
+`avg:airops_health_status` now reads **0.0** across every point.
+
+### Why upload latency can look empty anyway
+
+`airops_upload_duration_seconds` did not reach the account on short runs even
+with a valid aggregator, while `airops_upload_attempts_total` recorded at the
+same instant did. Traced rather than guessed: a local sink captured the
+collector's real payloads and the histogram **was** on the wire, in the final
+shutdown flush.
+
+The difference is sample volume. Twelve samples across four export windows
+produced four queryable points (avg 1.5, 2.125, 2.75, 3.25) and the metric
+entered the catalogue; one sample in one window never materialised. So the
+widget is correct for a **running service**, which uploads a segment every five
+minutes, and looks empty on a sixty-second laptop run. Worth knowing before
+reading it as a fault.
 
 ### The disk-pressure policy fired, unplanned
 
@@ -277,16 +344,23 @@ mentioned. Fixed with an explicit test guard, and pinned by
 - **No alert has ever fired.** The thresholds are pre-registered and reasoned,
   not tuned against observed behaviour, and the first real incident may show one
   of them to be wrong.
-- **Nothing has been applied to the account.** Creating a dashboard or a monitor
-  needs an Application Key, which does not exist yet. The definitions are
-  verified against the code and dry-run; the API has never accepted them.
-- **The last hop is unproved.** Metrics are shown on the wire and accepted by
-  the agent with HTTP 200. Whether they arrive in the account needs the same
-  Application Key to check.
-- **No alert can reach anyone.** `AIROPS_DD_NOTIFY` is unset, so monitors would
-  be created in-app only. That is deliberate — a committed handle either leaks
-  an address or pages nobody — but it means alerting is not yet wired to a
-  person.
+- **No alert can reach anyone.** `AIROPS_DD_NOTIFY` is unset, so the monitors
+  are in-app only. That is deliberate — a committed handle either leaks an
+  address or pages nobody — but alerting is not yet wired to a person.
+- **B, C and D have never evaluated.** `require_full_window` means a monitor
+  waits for its whole window to hold data, and this machine runs the collector
+  in bursts of one to three minutes. They show No Data, which none of them
+  alerts on. Correct for a supervised service; it means those three have never
+  been exercised against real data.
+- **Monitor A will go to No Data whenever the collector is not running**, and A
+  is the one monitor that alerts on no data — by design, because a collector
+  reporting nothing is what it exists for. On a laptop that fires roughly 15
+  minutes after every session ends. A Datadog downtime is the remedy until the
+  collector runs as a service.
+- **Upload latency needs sustained volume.** A single-sample distribution in a
+  shutdown flush does not materialise in the backend; twelve samples across four
+  windows do. The panel is empty on short runs for that reason and not because
+  the query is wrong.
 - **Idempotent by NAME.** Rename a monitor in the JSON and the apply script
   creates a second one rather than renaming the first. For five objects a manual
   delete is cheaper than the machinery to avoid it.
@@ -300,8 +374,10 @@ Kept separate on purpose, because these are different claims:
 | Local resilience: spool, crash recovery, disk policy, health | **proven** — measured, mutation-tested |
 | R2 off-site durability | **proven** — real bucket, real uploads, verified read-back |
 | Metrics reach the agent | **proven** — on the wire, HTTP 200 |
-| Metrics reach the Datadog account | **not proven** — needs an Application Key |
-| Dashboard and monitors exist in Datadog | **not done** — definitions only |
+| Metrics reach the Datadog account | **proven** — 18 metrics active, values queried back |
+| Dashboard and monitors exist in Datadog | **done** — five objects, ids recorded, re-apply is idempotent |
+| Monitors can reach a person | **no** — `AIROPS_DD_NOTIFY` is unset, so they are in-app only |
+| Monitors have been validated against a real fault | **no** — A has evaluated OK; B, C and D have never left No Data |
 | systemd unit execution | **not proven** — units written and reviewed, never run |
 | Production HA | **not claimed** — one process, one bucket, one region |
 | G6 (IaC for the real bucket) | **still partial** — not Terraform-managed, no destroy, no cost measured |

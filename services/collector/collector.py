@@ -189,7 +189,11 @@ def _register_gauges(root: Path, gap: gapmod.AcquisitionGap, guard: DiskGuard) -
         pending segments and oldest pending age.
         """
         try:
-            return float(collector_health(root, guard=guard, probe_write=False).status.rank)
+            return float(
+                collector_health(
+                    root, guard=guard, probe_write=False, include_remote=False
+                ).status.rank
+            )
         except OSError:
             return None
 

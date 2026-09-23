@@ -134,14 +134,48 @@ needed metrics, and adding a signal nobody reads is cost without a reader.
   `AIROPS_DD_NOTIFY`. No values.
 - `collector_health(..., probe_write=False)` for the metrics path.
 
+## What applying it revealed
+
+Two defects survived the local tests and were caught only by querying the real
+account. Both would have rendered an **empty panel**, and an empty panel reads as
+"nothing happened" rather than "this never worked" — the same silent-failure
+class the tests were written for, in a form the tests could not see.
+
+**The latency widget asked for a percentile.** `p95:` on an OTLP histogram
+returns `missing_aggregation` until percentile aggregations are enabled per
+metric in the backend, which is a separate, billed setting. `avg:` and `max:`
+work by default. `test_no_widget_asks_for_a_percentile` now rejects the class.
+
+**A healthy collector exported `1`, not `0`.** The metrics path does not probe
+the object store, so that check was permanently `UNKNOWN` and the worst-check
+rule pinned the gauge at rank 1 forever — the dashboard's green state was
+unreachable. A structurally permanent `UNKNOWN` carries no information; what it
+does is teach the reader to ignore the number. Fixed by excluding the remote
+check from the metrics path, which hides nothing: the store already reaches the
+gauge through pending segments and oldest pending age.
+
+The lesson is narrower than "test more". A repository test can check that a
+query names a metric the code emits; it cannot know which aggregators the
+backend will accept for that metric's type. That gap closes by applying the
+definitions and reading the result, which is now part of the milestone rather
+than left for an incident.
+
 ## Limitations
 
-- **Nothing has been applied to the account.** Creating dashboards and monitors
-  needs an Application Key, which does not exist yet. The definitions are
-  verified against the code and dry-run; they have not been accepted by the API.
-- **The last hop is unproved.** Metrics are shown on the wire and accepted by
-  the agent with HTTP 200. Whether they arrive in the account cannot be checked
-  without the same Application Key.
+- **Only monitor A has ever evaluated.** `require_full_window` makes a monitor
+  wait for its whole window to hold data, and the collector runs here in bursts
+  of a few minutes. B, C and D sit at No Data, which none of them alerts on.
+  Correct for a supervised service; untested against real data.
+- **A alerts on no data, so it fires when the collector is off.** By design — a
+  collector reporting nothing is what it exists for — but on a laptop that is
+  roughly 15 minutes after every session. A downtime is the remedy until the
+  collector runs as a service.
+- **No alert reaches a person.** `AIROPS_DD_NOTIFY` is unset, so the monitors
+  are in-app only.
+- **Upload latency needs sustained volume.** A single-sample distribution in a
+  shutdown flush does not materialise in the backend; twelve samples across four
+  export windows do. Traced with a local sink: the histogram was on the wire, so
+  the app side is correct.
 - **Thresholds are reasoned, not tuned against incident history.** There have
   been no incidents to tune against. The windows are deliberately generous.
 - **Idempotent by name.** Rename a monitor in the JSON and the apply script
