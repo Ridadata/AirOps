@@ -373,10 +373,203 @@ Acquisition genuinely stopped and the monitoring said so. The scripted
 stopped-service test follows below for completeness, but this is the evidence
 that counts, because nobody arranged it.
 
-<!--PHASE_C-->
+### C — remote durability degraded
 
-<!--PHASE_A-->
+A **45-minute R2 outage**, created by pointing the uploader at a closed port on
+loopback. ECONNREFUSED is immediate, so the backlog grew at the speed of the
+writer rather than of a network timeout. Collection continued throughout — only
+uploading was broken, which is the property ADR-037 exists to guarantee.
+
+| | |
+|---|---|
+| Outage began | 22:33:42Z |
+| **Backlog maximum** | **8 pending segments** (9 at the moment of restore) |
+| **Oldest pending age maximum** | **2,484 s — 41 minutes** |
+| Confirmed uploads during the outage | **0** — frozen at 20 for the whole 45 minutes |
+| Segments deleted while unconfirmed | **0** — all 28 sealed files still on disk |
+| **R2 restored** | **23:19:07Z** |
+| **Drain duration** | **93 seconds** for a 9-segment backlog |
+| After the drain | pending 0, sealed 29, confirmed 29 |
+
+The drain, cycle by cycle:
+
+```
+t+0s   pending=9  oldest=2564s  confirmed=20
+t+31s  pending=5  oldest=1345s  confirmed=24
+t+62s  pending=1  oldest=151s   confirmed=28
+t+93s  pending=0  oldest=0s     confirmed=29
+```
+
+**Monitor C produced a graded escalation**, which is what the thresholds were
+written for:
+
+```
+No Data  →  OK    22:55:10Z   the first segment went pending, so the metric existed
+OK       →  Warn  23:05:11Z   min over the window passed 600 s
+Warn     →  Alert 23:10:32Z   min over the window passed 900 s
+```
+
+Warn came first because C's 15-minute window still held readings below 900 s
+(749 s, 873 s). It escalated only once **every** point in the window exceeded the
+critical threshold — the anti-transient rule, visible in the timing.
+
+**Monitor D went to Warn at 23:05:57Z** and no further. The backlog pushed health
+to DEGRADED (rank 2) because `oldest_pending_age` passed three rotation windows;
+it never reached UNHEALTHY, because an unreachable store does not put data at
+risk while the disk has room. Degraded warned, unhealthy would have paged, and
+the distinction held on real data.
+
+### Zero loss, zero duplication — verified in the bucket
+
+Checked after the drain, and again after the run was frozen:
+
+| | After the drain | Frozen |
+|---|---|---|
+| Objects verified in real R2 | **30 / 30** | **34 / 34** |
+| Frames read back | 757 | **774** |
+| Bytes read back | 4,609,478 | **4,692,107** |
+| Distinct keys / segments | 30 / 30 | 34 / 34 |
+| Sealed but unconfirmed | **0** | **0** |
+| Frames failing CRC | **0** | **0** |
+| Trailing bytes past the last valid frame | **0** | **0** |
+
+A 41-minute outage with an eight-segment backlog cost nothing.
+
+### A — the scripted stale-service test
+
+The service was stopped with `systemctl stop` — SIGTERM, the graceful path — and
+left stopped for twenty minutes.
+
+| | |
+|---|---|
+| Stop duration | **3 seconds** |
+| systemd verdict | `Result=success`, `ExecMainStatus=0`, `inactive/dead` |
+| Before | sealed 29, **open 1**, confirmed 29 |
+| After | sealed 30, **open 0**, confirmed 30 |
+| Open segments abandoned | **0** |
+
+The whole graceful path is in the journal:
+
+```
+signal 15: finishing the current poll, sealing and draining
+Stopping airops-collector.service...
+upload:       10 segment(s), 2,163,613 bytes, 0 retries
+polls:        11/11
+completeness: 100.0%
+```
+
+**Health, asked of a collector that was gone:**
+
+```
+status: UNHEALTHY                                    exit=2
+  polling             unhealthy  polling has stopped; newest observation 1,255s ago
+  spool               ok         spool is present and writable
+  disk                ok         942.5 GiB free
+  pending_segments    ok         0 sealed segment(s) awaiting upload
+  checkpoint_lag      ok         30 sealed, 30 confirmed
+  oldest_pending_age  ok         nothing is waiting
+```
+
+That is the point of reading from disk: the collector did not exist, and the
+report is still specific about why — polling stopped, everything else is fine,
+nothing is at risk.
+
+**Monitor A triggered at 23:38:08Z** on no-data, about 15 minutes after the stop,
+matching `no_data_timeframe: 15`. The watcher recorded `OK → No Data` at
+23:39:09Z on its next poll.
+
+### Monitor clear times
+
+| Monitor | Fired | Cleared |
+|---|---|---|
+| A collector stale | Warn 01:24:22Z (real 429s), then **No Data 23:38:08Z** (scripted stop) | **OK 22:25:40Z** |
+| B spool disk critical | **Alert 22:08:41Z** | **OK 22:25:40Z** |
+| C remote durability | Warn 23:05:11Z → **Alert 23:10:32Z** | **did not clear — see below** |
+| D collector unhealthy | **Alert 22:07:51Z**, later Warn 23:05:57Z | **OK 22:26:26Z** |
+
+**C did not clear, and that is worth stating rather than glossing.** The drain
+emptied the backlog, so `airops_spool_oldest_pending_seconds` stopped being
+emitted — absence, not zero, exactly as designed. A monitor with no data cannot
+evaluate its way back to OK, so C stayed in Alert. `notify_no_data: false` means
+it notified nobody, but the state is sticky.
+
+That is a real limitation of alerting on a metric that only exists while
+something is wrong: **the alert fires correctly and clears only when the
+condition returns and then resolves.** B and D use continuously-emitted gauges
+and cleared on their own within a minute of the condition ending.
+
+## Freezing the run
+
+The collector was stopped gracefully and the unit **disabled**, so a new session
+cannot start it. A Datadog downtime covers `service:airops-collector` while it is
+intentionally off, because monitor A alerts on no-data by design and a switched-off
+laptop is not an incident.
+
+### Final state
+
+| | |
+|---|---|
+| Unit | `disabled`, `inactive` |
+| Spool | **34 sealed, 0 open, 34 confirmed** |
+| Verified in R2 | **34 / 34**, 774 frames, 0 CRC failures |
+| Graceful stop | 11 s, `Result=success`, `ExecMainStatus=0` |
+
+### Three more things the closing revealed
+
+**An enabled unit really does come back.** The WSL user session recycled several
+times unprompted, and each new session started the unit from
+`WantedBy=default.target`. Unplanned, and the only evidence in this run that
+`enable` works.
+
+**SIGTERM is unhandled for the first fraction of a second.** One stop landed
+350 ms after a start and killed the process outright: `ExecMainStatus=15`, no
+seal, an open segment left behind. The handler is installed early in
+`collect-live`, but argparse, `env.load()` and `export.configure()` run first.
+The cost is a recovery, not data — proven immediately afterwards:
+
+```
+recovered:    14,833 bytes kept, 0 discarded from a torn segment
+```
+
+The segment abandoned 350 ms into that process's life came back whole.
+
+**A stop that looks graceful may not be.** `stop took 0s` with
+`ExecMainStatus=15` is the signature; a real graceful stop took 3 s and 11 s in
+the two cases where the handler was installed, and exited 0. Anyone reading
+`systemctl stop` as proof of a clean shutdown should check the exit status.
 
 ## What is proved, and what is not
 
-<!--CLAIMS-->
+| Claim | Status |
+|---|---|
+| Runs under real systemd on Linux | **proved** — systemd 255 as PID 1, unit enabled and active, 65-minute soak |
+| Automatic restart after SIGKILL | **proved** — 10 s downtime, `RestartSec=10`, `Result=success` |
+| Crash recovery loses nothing | **proved** — twice, including 14,833 bytes recovered with 0 discarded |
+| Graceful stop seals and drains | **proved** — 3 s and 11 s, exit 0, no open segment left |
+| spool → upload → R2, autonomous | **proved** — 34/34 objects verified in the real bucket |
+| Zero loss / zero duplication under outage | **proved** — 41-minute outage, 8-segment backlog, drained in 93 s |
+| Disk policy pauses and says so | **proved** — 27 minutes paused, 0 bytes written, counted not dropped |
+| Health works on a dead collector | **proved** — UNHEALTHY, exit 2, named the cause |
+| Health timer reports severity | **proved** — exit 2 leaves the unit failed and listed |
+| All four monitors evaluate on real data | **proved** — every one fired; B, D and A also cleared |
+| Alerts reach a person | **no** — `AIROPS_DD_NOTIFY` unset throughout, deliberately |
+| Monitor C can clear itself | **no** — its metric vanishes when the condition ends |
+| System unit hardening executed | **no** — `User=`, `ProtectSystem=strict`, `/etc` env file need root |
+| Production HA | **not claimed** — one process, one bucket, one region |
+| G6 (IaC over the real bucket) | **still partial** — not Terraform-managed, no destroy, no cost measured |
+
+### Remaining limitations
+
+- **The live path has a source ceiling.** Anonymous OpenSky rate-limited after
+  roughly 370 polls. Sustained 10-second collection needs FR-01 (OAuth).
+- **The acquisition gap is 24.6% and mostly the source's.** Completeness was
+  98.6%; the two numbers measure different things and both belong in any claim
+  about coverage.
+- **Upload latency is invisible at low volume.** A single-sample distribution in a
+  shutdown flush does not materialise in the backend.
+- **journald carries almost nothing.** Three lines in 65 minutes. With telemetry
+  off, a supervised collector is silent.
+- **The orchestration, not the collector, was the fragile part.** A 20-hour host
+  suspension expired every wall-clock deadline at once and collapsed three
+  phases into seconds.
+

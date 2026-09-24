@@ -109,6 +109,12 @@ before any local copy is removed. Measured across a `kill -9` and a restart on t
 records survived, no segment carried damage, and all **7** records were readable back from the object
 store after upload. The store is an emulator — the path is proven, **off-site durability is not**.
 
+**Proven under real systemd** ([detail](docs/measurements/supervised_soak.md)). A 65-minute
+supervised soak on Linux: SIGKILL recovered in 10 s with the open segment sealed and uploaded, a
+41-minute R2 outage built an 8-segment backlog that drained in **93 s** with **0 lost and 0
+duplicated**, 27 minutes of disk-critical pause wrote **0 bytes**, and all four Datadog monitors fired
+on real conditions. 34/34 objects verified byte-identical in the bucket.
+
 **Running as a service** ([detail](docs/measurements/live_service_resilience.md)). `collect-live
 --duration 0` runs until signalled and seals cleanly on SIGTERM; a systemd unit restarts it. When free
 disk reaches 1 GiB the collector **pauses collecting and says so** — §22.2 forbids deleting raw to
