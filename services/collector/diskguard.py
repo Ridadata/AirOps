@@ -93,6 +93,22 @@ class DiskReading:
         return self.free_bytes / BYTES_PER_DAY
 
 
+def thresholds_for(floor_bytes: int) -> dict[str, int]:
+    """The three thresholds, derived from one floor.
+
+    Exposed because ADR-038 says a shared volume wants more headroom, and a
+    remedy only reachable by editing Python is not a remedy an operator has.
+    Scaling all three together is also what keeps them ordered: raising the
+    critical floor alone would make the LOW warning unreachable, which the
+    constructor then refuses.
+    """
+    return {
+        "low_bytes": max(2 * BYTES_PER_DAY, 4 * floor_bytes),
+        "critical_bytes": max(BYTES_PER_DAY // 4, floor_bytes),
+        "resume_bytes": max(BYTES_PER_DAY, 2 * floor_bytes),
+    }
+
+
 class DiskGuard:
     """Tracks disk pressure with hysteresis.
 

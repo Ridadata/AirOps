@@ -22,6 +22,18 @@ Documentation=https://github.com/Ridadata/AirOps
 After=network-online.target
 Wants=network-online.target
 
+# A crash loop should be visible, not hidden by infinite retries. Five failures
+# in five minutes stops the unit and leaves it failed for an operator to see --
+# the spool is crash-safe, so stopping costs a gap, and a gap that is reported
+# beats one that is silently retried forever.
+#
+# These are [Unit] keys, NOT [Service] keys. Written in the wrong section they
+# are accepted by the file and silently ignored by systemd, which
+# `systemd-analyze verify` reports and nothing else does -- the unit looked
+# correct on review and had no rate limiting at all.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
 [Service]
 Type=simple
 User=airops
@@ -30,7 +42,7 @@ WorkingDirectory=/opt/airops
 # --duration 0 runs until signalled. A fixed duration would make every clean
 # exit look like a restart, and the restarts that matter would be invisible
 # among them.
-ExecStart=/opt/airops/.venv/bin/python -m airops.cli collect-live --duration 0
+ExecStart=/opt/airops/.venv/bin/python -m services.collector collect-live --duration 0
 
 # Credentials come from a file systemd reads, never from the unit and never from
 # the repository. 0600, owned by the service user.
@@ -47,13 +59,6 @@ TimeoutStopSec=90
 # collecting, and the data does not care why.
 Restart=always
 RestartSec=10
-
-# A crash loop should be visible, not hidden by infinite retries. Five failures
-# in five minutes stops the unit and leaves it failed for an operator to see --
-# the spool is crash-safe, so stopping costs a gap, and a gap that is reported
-# beats one that is silently retried forever.
-StartLimitIntervalSec=300
-StartLimitBurst=5
 
 # The collector writes its spool and talks to one HTTPS endpoint. Nothing else.
 NoNewPrivileges=true
