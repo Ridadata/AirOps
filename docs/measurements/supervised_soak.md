@@ -235,6 +235,70 @@ bucket, and `checkpoint_lag ok — 10 sealed, 10 confirmed`.
 
 The timer started and activated the service on schedule.
 
+## Two things the run did not plan for
+
+Both are worth more than the phases that were planned.
+
+### The source rate-limited us, and the collector said so correctly
+
+Shortly after the soak the journal recorded:
+
+```
+failures:     ConnectError=2, http_429=64
+```
+
+**64 HTTP 429s.** Anonymous OpenSky access carries a credit budget —
+`x-rate-limit-remaining` reads about 400 — and roughly one hour of polling every
+ten seconds exhausts it. 363 successful polls is close to the ceiling, so the
+soak found the limit by reaching it.
+
+The collector's behaviour under that was exactly what it was built for:
+
+| | |
+|---|---|
+| Process | stayed up; 429 is a counted failure, not a crash |
+| Failure accounting | `http_429=64`, named by status code |
+| Successful polls | dropped to 0 — honestly reported, not smoothed |
+| `airops_source_freshness_seconds` | climbed 137 → 435 → 615 s |
+| `airops_health_status` | went to **3 (UNHEALTHY)** |
+| Monitor A | went to **Warn** at 01:24:22Z |
+
+So monitor A fired on a real external fault before its scripted test, which is
+better evidence than the scripted test would have been: acquisition genuinely
+stopped, and the monitoring said so.
+
+**This is a hard ceiling on the live path**, and the most concrete argument yet
+for FR-01 (OAuth). Registered access has both a higher credit budget and a higher
+update rate — the two numbers this run is worst at.
+
+### The host slept for 20 hours in the middle, and nothing was lost
+
+The machine suspended mid-run. On resume, Windows and WSL agreed on the time and
+about **20.6 hours** had passed.
+
+Durability was untouched:
+
+| | |
+|---|---|
+| Objects verified in R2 after resume | **16 / 16** |
+| Frames read back | **397** |
+| Frames failing CRC | **0** |
+| Sealed but unconfirmed | **0** |
+| Duplicate keys | **0** |
+
+A 20-hour suspension mid-run cost nothing, which is a better durability datapoint
+than any of the planned ones.
+
+**The orchestration was not so lucky.** Every phase script computed its deadline
+as `start + duration` against the wall clock, so on resume all three deadlines
+had already passed and phases C, B/D and A each collapsed into seconds. The
+evidence from that pass was discarded and the phases re-run, with waits bounded
+by a poll count as well as a clock.
+
+That is a real lesson about wall-clock orchestration on a laptop, and it is the
+same class of mistake as trusting `sleep` to mean elapsed time. It says nothing
+about the collector, which kept its own accounting correctly throughout.
+
 ## Phase 4 — the four failure modes
 
 <!--FAILURES-->
