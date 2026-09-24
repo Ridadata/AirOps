@@ -119,12 +119,26 @@ def test_shutdown_is_graceful_and_bounded() -> None:
 
 
 def test_credentials_come_from_a_file_not_the_unit() -> None:
-    """A unit file is world-readable. Nothing in these may carry a secret."""
+    """A unit file is world-readable. Nothing in these may carry a secret.
+
+    Checked against DIRECTIVES, not against the text. An earlier version grepped
+    the whole file for "Environment=" and failed on a comment explaining how to
+    override one -- a test that cannot tell configuration from prose will
+    eventually be worked around rather than satisfied.
+    """
     text = COLLECTOR.read_text(encoding="utf-8")
-    assert "EnvironmentFile=" in text
+    directives = [
+        line.split("=", 1)[0]
+        for line in text.splitlines()
+        if "=" in line and not line.lstrip().startswith(("#", ";"))
+    ]
+
+    assert "EnvironmentFile" in directives
     for forbidden in ("DD_API_KEY=", "AIROPS_S3_SECRET", "AIROPS_S3_ACCESS_KEY_ID="):
         assert forbidden not in text, f"the unit carries {forbidden}"
-    assert "Environment=" not in text, "an inline Environment= can leak into `systemctl show`"
+    assert "Environment" not in directives, (
+        "an inline Environment= directive can leak into `systemctl show`"
+    )
 
 
 def test_the_health_timer_reports_rather_than_restarts() -> None:

@@ -301,7 +301,81 @@ about the collector, which kept its own accounting correctly throughout.
 
 ## Phase 4 — the four failure modes
 
-<!--FAILURES-->
+Each was driven, not simulated. `AIROPS_DD_NOTIFY` stayed unset throughout, so
+every alert below is in-app only: nothing was sent to anyone.
+
+### B — disk critical, without filling a disk
+
+The spool was moved onto `/run/user/1000`, the session tmpfs, which on this host
+is **988 MiB**. That is a real filesystem with a real capacity: `statvfs` returns
+genuinely low free space and the guard reads the same syscall it always does.
+Nothing was injected and no filesystem was put at risk.
+
+```
+PHASE B/D free on /run/user/1000: 1035153408 bytes (987 MiB)
+PHASE B/D monitor B threshold is 2 GiB = 2147483648 bytes
+PHASE B/D below the alert threshold: YES
+```
+
+Held for **27 minutes**. Every probe in that window returned the same thing:
+
+```
+health=unhealthy | 987 MiB free (~9.0 days): collection PAUSED,
+                   uploads continue; resumes above 2,048 MiB
+```
+
+| Signal | Value throughout |
+|---|---|
+| `airops_disk_free_bytes` | 1.035e9 — 47 points, none at or above the threshold |
+| `airops_disk_pressure_critical` | **1** |
+| `airops_health_status` | **3 (UNHEALTHY)** |
+| `poll_attempts{outcome:skipped_disk}` | 2 per interval — counted, not dropped |
+| tmpfs used | **20 K, unchanged for 27 minutes** |
+
+That last row is the one that matters: **the collector wrote nothing while
+paused.** The pause is a real refusal to collect, not a warning printed while the
+writes continue.
+
+The run summary named it separately from the other failures, which is the point
+of giving it its own counter:
+
+```
+disk:         3 poll(s) SKIPPED -- free space critical, collection paused while uploads drained
+failures:     disk_critical=3
+```
+
+**Monitor B: OK → Alert at 22:08:41Z.** 47 clean points across its 15-minute
+window, `require_full_window` satisfied.
+
+### D — collector unhealthy
+
+D was not driven separately, and did not need to be: a paused collector *is* an
+unhealthy collector, which is exactly why ADR-039 routed the paused state through
+health rather than giving it a fifth monitor. `airops_health_status` sat at 3 for
+the whole 27 minutes.
+
+**Monitor D: OK → Alert at 22:07:51Z** — 50 seconds before B, because D's
+`min(last_15m) >= 3` window filled first.
+
+Worth stating what did *not* happen: the 10-second restart in phase 2 pushed
+health to **2 (DEGRADED)** and D stayed OK. It alerts on 3, sustained. A
+transient degradation and a real fault produced different outcomes on real data.
+
+### A — collector stale
+
+This fired before its scripted test, for a better reason than the test would have
+given. See "The source rate-limited us" above: 64 HTTP 429s, successful polls to
+zero, freshness climbing 137 → 435 → 615 s, health to 3, and
+
+**Monitor A: OK → Warn at 01:24:22Z.**
+
+Acquisition genuinely stopped and the monitoring said so. The scripted
+stopped-service test follows below for completeness, but this is the evidence
+that counts, because nobody arranged it.
+
+<!--PHASE_C-->
+
+<!--PHASE_A-->
 
 ## What is proved, and what is not
 

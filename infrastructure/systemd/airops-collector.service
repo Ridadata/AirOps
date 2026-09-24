@@ -46,6 +46,14 @@ ExecStart=/opt/airops/.venv/bin/python -m services.collector collect-live --dura
 
 # Credentials come from a file systemd reads, never from the unit and never from
 # the repository. 0600, owned by the service user.
+#
+# To OVERRIDE anything in here from a drop-in, add a second EnvironmentFile after
+# this one -- not `Environment=`. Settings from an EnvironmentFile override
+# `Environment=`, whichever order they are written in, and `systemctl show`
+# reports the ignored `Environment=` as active regardless. A supervised soak lost
+# half an hour to exactly that: a drop-in meant to point the uploader at a dead
+# endpoint was accepted, displayed, and silently ignored while the collector kept
+# uploading to the real bucket.
 EnvironmentFile=-/etc/airops/collector.env
 
 # SIGTERM is what the collector listens for: it finishes the poll it is in,
