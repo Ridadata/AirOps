@@ -341,3 +341,48 @@ def test_drain_reports_what_is_still_pending(tmp_path: Path) -> None:
 def test_the_delay_is_always_within_the_bound(failures: int) -> None:
     rng = random.Random(7)
     assert all(0.0 <= backoff_delay(failures, rng=rng) <= MAX_RETRY_S for _ in range(100))
+
+
+# --- the client must not run a second retry policy -----------------------------
+
+
+def test_the_client_does_not_retry_behind_the_loop() -> None:
+    """MEASURED DEFECT, found by a supervised soak.
+
+    One upload took 75-78 s while `airops_upload_retries_total` recorded nothing
+    at all. `s3_client()` passed no `Config`, so botocore applied its defaults --
+    60 s timeouts and legacy retry mode with up to five attempts -- and every one
+    of those internal attempts was invisible to the counter, which only ever
+    counts the loop's own cycles.
+
+    `UploadLoop` already owns a retry policy: bounded exponential backoff with
+    full jitter. A second policy underneath it duplicated that and hid it, so a
+    store that was slow-but-retrying looked healthy in the retry metric while
+    latency quietly rose.
+    """
+    pytest.importorskip("boto3", reason="dev dependency")
+    from services.collector.uploader import s3_client
+
+    config = s3_client(endpoint_url="http://127.0.0.1:1").meta.config
+
+    assert config.retries["total_max_attempts"] == 1, (
+        "botocore is retrying behind the loop; those attempts are never counted"
+    )
+
+
+def test_a_request_cannot_hang_longer_than_the_bound() -> None:
+    """A stuck PUT must not hold the loop while the local backlog grows.
+    Measured segments upload in 2-6 s, so a request still running after 30 s is
+    not slow, it is stuck."""
+    pytest.importorskip("boto3", reason="dev dependency")
+    from services.collector.uploader import CONNECT_TIMEOUT_S, READ_TIMEOUT_S, s3_client
+
+    config = s3_client(endpoint_url="http://127.0.0.1:1").meta.config
+
+    assert config.connect_timeout == CONNECT_TIMEOUT_S
+    assert config.read_timeout == READ_TIMEOUT_S
+    # The whole point: bounded, and well inside one rotation window, so a stuck
+    # request cannot outlive the segment that follows it.
+    from services.collector.spool import MAX_SEGMENT_SECONDS
+
+    assert CONNECT_TIMEOUT_S + READ_TIMEOUT_S < MAX_SEGMENT_SECONDS

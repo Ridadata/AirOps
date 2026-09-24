@@ -263,9 +263,25 @@ def s3_client(endpoint_url: str | None = None, region: str | None = None) -> Any
     nobody intended -- and for an uploader, "somewhere nobody intended" is a
     bucket you did not mean to write to.
 
+    **The client does not retry. The loop does.**
+
+    Found by a supervised soak: one upload took 75-78 s while
+    `airops_upload_retries_total` recorded nothing. Without an explicit `Config`,
+    botocore applies 60 s timeouts and legacy retry mode with up to five
+    attempts -- so a single `put_object` could block the upload loop for minutes,
+    and every internal attempt was invisible to the counter, which only ever
+    counted the loop's own cycles.
+
+    `UploadLoop` already owns a retry policy: bounded exponential backoff with
+    full jitter (ADR-037). A second policy underneath it duplicated that and hid
+    it, so `max_attempts=1` hands retrying back to the layer that reports it. A
+    failure now surfaces in one cycle, is counted, and is retried on a schedule
+    somebody chose.
+
     Nothing here reads, logs or returns a secret value; NFR-07 holds.
     """
     import boto3
+    from botocore.config import Config
 
     return boto3.client(
         "s3",
@@ -275,6 +291,18 @@ def s3_client(endpoint_url: str | None = None, region: str | None = None) -> Any
         region_name=region or os.environ.get("AIROPS_S3_REGION", "auto"),
         aws_access_key_id=os.environ.get("AIROPS_S3_ACCESS_KEY_ID"),
         aws_secret_access_key=os.environ.get("AIROPS_S3_SECRET_ACCESS_KEY"),
+        config=Config(
+            connect_timeout=CONNECT_TIMEOUT_S,
+            read_timeout=READ_TIMEOUT_S,
+            # 0 here means botocore makes ONE attempt and never retries: it
+            # resolves `max_attempts` to `total_max_attempts = n + 1`, which is
+            # worth stating because reading it as "no attempts" would be the
+            # obvious mistake. Measured segments are 60-180 KB and upload in
+            # 2-6 s, so a request still running after 30 s is not slow, it is
+            # stuck -- and failing fast into the loop's backoff drains the
+            # backlog sooner than waiting out five 60 s timeouts in a row.
+            retries={"max_attempts": 0, "mode": "standard"},
+        ),
     )
 
 
@@ -292,6 +320,12 @@ def configured_bucket() -> str | None:
 # Bounded exponential backoff. The bound matters more than the exponent: an
 # unbounded curve means a store that was briefly unreachable is retried an hour
 # later, long after it came back, while the local disk fills.
+# Measured: a 60-180 KB segment uploads in 2-6 s. 30 s is generous for that and
+# short enough that a stuck request does not hold the loop while the local
+# backlog grows.
+CONNECT_TIMEOUT_S = 15.0
+READ_TIMEOUT_S = 30.0
+
 BASE_RETRY_S = 5.0
 MAX_RETRY_S = 300.0
 
