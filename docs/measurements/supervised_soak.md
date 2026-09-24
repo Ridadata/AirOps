@@ -1,0 +1,244 @@
+# Supervised live soak — measured
+
+The collector run as a real service, on real Linux, under real systemd, against
+the real OpenSky feed and the real Cloudflare R2 bucket, for over an hour — then
+deliberately broken four ways to see whether the monitoring says so.
+
+Everything below is measured. Where something could not be proven, it says so
+and says why.
+
+## The host
+
+| | |
+|---|---|
+| OS | Ubuntu 24.04 under WSL2, kernel 6.6.87.2-1 |
+| systemd | **255**, PID 1, `is-system-running: running` |
+| Python | 3.12.3 |
+| Object store | real Cloudflare R2, bucket `airops-raw` |
+| Telemetry | real Datadog US5, via the agent's OTLP receiver |
+
+**A user unit, not a system unit.** `sudo` needs a password on this host, so the
+collector ran under the per-user systemd manager. That is still real systemd on
+real Linux: PID 1 is systemd, the user manager is a real systemd instance, and
+`Restart=`, `RestartSec=`, `StartLimit*`, `KillSignal=` and journald all behave
+identically. What it does **not** exercise is the system unit's `User=airops`,
+`ProtectSystem=strict`, `ReadWritePaths=` and `EnvironmentFile=/etc/…`. Those
+were verified statically instead — see below — and remain the one part of the
+unit that has been reviewed rather than run.
+
+## Two defects found before the service would start
+
+**`systemd-analyze verify` found rate limiting that did not exist.**
+`StartLimitIntervalSec` and `StartLimitBurst` were under `[Service]`. systemd
+accepts any key in any section and **silently ignores** one written in the wrong
+place:
+
+```
+airops-collector.service:55: Unknown key name 'StartLimitIntervalSec' in section 'Service', ignoring.
+```
+
+So the crash-loop protection the comment beside them described was not in force.
+Moved to `[Unit]`, and `tests/unit/test_systemd_units.py` now rejects any key in
+a section that ignores it. There is no error message for this failure, so reading
+the file cannot catch it and this project runs no systemd in CI.
+
+**Installing the collector required the analytics stack.** §58 makes the
+collector independently deployable — the one component whose downtime destroys
+data permanently — and that was true of `services/collector/` and false of the
+only way to run it. `airops/cli/__main__.py` imports polars, pyarrow and
+clickhouse-connect at module scope, so a collector host carried all three and any
+one of them failing at import took the collector with it.
+
+`python -m services.collector` now runs `collect-live` and `health` on httpx,
+boto3, pydantic and the OpenTelemetry API. Measured on the Linux host:
+
+```
+collector imports ok; analytics stack pulled in: none
+```
+
+pyarrow still comes in, from the frozen adapter protocol whose `RecordBatch` type
+is genuinely part of the shared contract.
+
+After the fix, all three units verify clean:
+
+```
+airops-collector.service: CLEAN
+airops-health.service:    CLEAN
+airops-health.timer:      CLEAN
+```
+
+## Phase 1 — the soak
+
+`systemctl --user enable --now airops-collector` and then left alone for
+**3,900 seconds — 65 minutes**. One deliberate interruption, described in phase 2.
+
+| | |
+|---|---|
+| Runtime | **65 min** (`ActiveState=active` throughout) |
+| Restarts | 1, the deliberate one |
+| CPU consumed | **2.804 s** over the first 31 min — about 0.15% of one core |
+| Peak memory | **107.7 MB** |
+| Segments sealed | **14** |
+| Checkpoint records | **14** |
+| Spool bytes written | 1,563,319 |
+| Bytes uploaded | 1,514,373 |
+
+**Rotation fired on time, every time.** Seals at 01:09, 01:14, 01:19, 01:24,
+01:29 — five-minute intervals, matching ADR-038's change from fifteen. The 32 MiB
+size cap never came close, as predicted.
+
+### The poll accounting
+
+| | |
+|---|---|
+| Polls succeeded | **363** |
+| Polls failed | **5** |
+| Polls skipped for disk pressure | **0** (never incremented, so never emitted) |
+| Completeness | **98.6%** |
+| Observations (state vectors) | **11,906** |
+
+### Uploads, autonomous throughout
+
+| | |
+|---|---|
+| Uploads succeeded | **13** |
+| Uploads failed | **0** (never incremented) |
+| Retries | **0** (never incremented) |
+| Max pending segments | **1** |
+| Max checkpoint lag | **1** |
+
+Pending and lag peaking at 1 and returning to 0 is what healthy looks like: a
+segment seals, is uploaded within the same minute, and is confirmed. Nothing ever
+waited for a second cycle.
+
+### Verified in the bucket, not just in the checkpoint
+
+Every checkpoint record was checked against real R2 — object retrieved, size
+compared, frames re-parsed:
+
+| | |
+|---|---|
+| Objects verified | **14 / 14** |
+| Frames read back | **368** |
+| Bytes read back | **1,578,433** |
+| Distinct object keys | 14 (no collisions) |
+| Local vs remote bytes | identical for every segment |
+| Frames failing CRC | **0** |
+| Trailing bytes after the last valid frame | **0** |
+
+### The acquisition gap is 24.6%, and that is the source's doing
+
+The metric recorded **974 seconds** of gap across 66 minutes. That is far more
+than 5 failed polls can explain, so the feed's own timestamps were read back out
+of the segments:
+
+| Advance between consecutive feed timestamps | Count |
+|---|---|
+| **0 s** (identical snapshot republished) | 20 |
+| 1–9 s | 113 |
+| **10 s** (the nominal cadence) | 82 |
+| 11–25 s | 145 |
+| 39 s, 44 s, 79 s, 119 s | 1 each |
+
+Sum of advance beyond the 10-second tolerance: **931 s**, which accounts for
+essentially all of the 974 s the metric reported.
+
+**So completeness and acquisition gap measure different things, and both are
+needed.** The collector fetched and durably stored 363 of 368 responses — 98.6%.
+The *data* still has a quarter of its wall-clock time unrepresented, because the
+anonymous feed does not publish a fresh snapshot every ten seconds. §22.3 asked
+for a gap metric precisely so that this could not be hidden behind a completeness
+figure, and this is the first run where the two diverge visibly.
+
+It is also a concrete argument for FR-01 (OAuth): registered OpenSky access has a
+documented higher update rate, and the gap is the number that would improve.
+
+### What journald carried
+
+Three lines, for 65 minutes:
+
+```
+systemd[349]: Started airops-collector.service - AirOps live OpenSky collector.
+python[411]: duration:     until stopped by a signal (SIGINT/SIGTERM, SIGBREAK on Windows)
+python[411]: uploading to:  airops-raw (background)
+```
+
+That is by design — the collector reports through metrics, not logs — but it is
+worth stating plainly: **with telemetry switched off, a supervised collector is
+silent for an hour at a time.** An operator tailing the journal learns only that
+it started.
+
+
+## Phase 2 — SIGKILL and automatic restart
+
+At t+1800 s the main process was killed with **SIGKILL**, which is
+uncatchable: no `finally`, no `atexit`, no seal, no metric flush.
+
+systemd's account:
+
+```
+01:35:41 airops-collector.service: Main process exited, code=killed, status=9/KILL
+01:35:41 airops-collector.service: Failed with result 'signal'.
+01:35:41 airops-collector.service: Consumed 2.804s CPU time, 107.7M memory peak, 0B memory swap peak.
+01:35:51 airops-collector.service: Scheduled restart job, restart counter is at 1.
+01:35:51 Started airops-collector.service - AirOps live OpenSky collector.
+```
+
+| | |
+|---|---|
+| Downtime | **10 seconds** — exactly `RestartSec=10` |
+| New state | `ActiveState=active`, `SubState=running`, `Result=success` |
+| `NRestarts` | 1 |
+| Pre-kill | 6 sealed, 1 open, 6 confirmed |
+| Post-restart | **7 sealed, 1 open, 7 confirmed** |
+
+### What happened to the segment that was open
+
+`seg-000006-bc0bae7f.frames` was being appended to when the process died. On
+restart, recovery truncated it to its last CRC-valid frame, sealed it, and the
+upload loop confirmed it — 22,509 bytes, in the bucket. The new process then
+opened `seg-000007`, continuing the sequence rather than colliding with it.
+
+`airops_spool_recovery_truncations_total` recorded **nothing**, which is the
+right answer: the last frame happened to be complete, so there was nothing to
+truncate. A counter that had reported 0 would have claimed a measurement.
+
+Verified against R2 immediately afterwards: **7/7 objects, 169 frames, 0 lost, 0
+duplicated**, including the recovered segment.
+
+### The restart is visible in the monitoring, and did not page
+
+| Metric | Value across the restart |
+|---|---|
+| `airops_source_freshness_seconds` | peaked at **121.4 s** |
+| `airops_health_status` | reached **2 (DEGRADED)**, then back to 0 |
+| Monitor D (`>= 3` sustained 15 min) | **did not fire** |
+
+That is the anti-transient property working on real data rather than in a test: a
+ten-second restart produced a real, visible, bounded degradation, and no alert.
+
+
+## Phase 3 — the health timer, run rather than reviewed
+
+The health service and timer had been verified statically and never executed. A
+oneshot unit whose exit status is the entire point is worth running once.
+
+| Case | `Result` | `ExecMainStatus` | `ActiveState` |
+|---|---|---|---|
+| healthy spool | `success` | 0 | inactive (oneshot complete) |
+| critical spool | `exit-code` | **2** | **failed** |
+
+The failing case appears in `systemctl --user --failed`, which is the claim the
+unit's comment makes. journald carried the full report both times, including
+`object_store ok — airops-raw reachable` from `--probe-remote` against the real
+bucket, and `checkpoint_lag ok — 10 sealed, 10 confirmed`.
+
+The timer started and activated the service on schedule.
+
+## Phase 4 — the four failure modes
+
+<!--FAILURES-->
+
+## What is proved, and what is not
+
+<!--CLAIMS-->
