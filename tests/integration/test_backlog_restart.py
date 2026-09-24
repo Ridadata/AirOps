@@ -57,9 +57,14 @@ root, endpoint, bucket = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 # record the restart re-uploaded from one the restart wrote.
 base = int(sys.argv[4])
 
-# A tiny size cap so segments seal in seconds instead of minutes. Rotation
-# policy is not what this test is about; having several sealed segments is.
-spool = Spool(root, max_bytes=3_000, max_seconds=1e9)
+# Rotate on TIME, as production does, not on size.
+#
+# An earlier version used a 3 KB size cap. At ~520 bytes a record that seals
+# every six writes -- roughly every 120 ms -- so the window in which a segment
+# is open was 120 ms wide, and the kill below landed outside it often enough to
+# fail on a Linux runner while passing on Windows. Rotating every three seconds
+# makes that window three seconds wide instead.
+spool = Spool(root, max_bytes=1 << 30, max_seconds=3)
 spool.recover()
 
 loop = UploadLoop(
@@ -138,6 +143,20 @@ def wait_for(process: subprocess.Popen[bytes], predicate, what: str) -> None:
     pytest.fail(f"timed out waiting for {what}")
 
 
+def open_segment_has_frames(root: Path) -> bool:
+    """Whether a segment is open AND already carries a complete frame.
+
+    An empty open file proves nothing: recovery has nothing to recover. What the
+    restart has to survive is an open segment holding records the checkpoint has
+    never heard of.
+    """
+    for segment in (root / OPEN_DIR).glob("seg-*.frames"):
+        payloads, _ = read_frames(segment.read_bytes())
+        if payloads:
+            return True
+    return False
+
+
 def records_on_disk(root: Path) -> list[int]:
     """Every sequence number recoverable from the spool, open and sealed."""
     out: list[int] = []
@@ -169,6 +188,11 @@ def test_a_backlog_survives_a_kill_and_drains_on_restart(tmp_path: Path, s3) -> 
     # --- phase 1: the store is unreachable and the backlog builds -------------
     first = spawn(tmp_path, root, DEAD_ENDPOINT)
     wait_for(first, lambda: len(pending(root)) >= BACKLOG_TARGET, "a backlog to build")
+    # And wait until a segment is genuinely open with records in it, so the kill
+    # lands mid-write rather than in the gap after a seal. Asserting that
+    # afterwards without arranging it is how this test failed on one platform
+    # and not the other.
+    wait_for(first, lambda: open_segment_has_frames(root), "a segment to be open and non-empty")
     first.kill()
     first.wait(timeout=30)
 
