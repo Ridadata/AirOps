@@ -167,11 +167,43 @@ command that reads the disk works on a corpse.
 - `infrastructure/systemd/` holds the collector unit plus a health timer.
 - Worst-case local-only exposure falls from 15 minutes to 5.
 
+## What running it on real systemd corrected
+
+The unit was written and reviewed here and **run** later, in the supervised soak
+(`docs/measurements/supervised_soak.md`). Two things were wrong.
+
+**`StartLimitIntervalSec` and `StartLimitBurst` were under `[Service]`.**
+systemd accepts any key in any section and silently discards one written in the
+wrong place, so the crash-loop protection described above did not exist.
+`systemd-analyze verify` reports it; reading the file does not. Now in `[Unit]`,
+and `tests/unit/test_systemd_units.py` rejects the whole class of
+wrong-section keys.
+
+**The unit pointed at `airops.cli`, which drags in the analytics stack.** §58
+makes the collector independently deployable, and its only entry point imported
+polars, pyarrow and clickhouse-connect at module scope — so a collector host
+carried all three and any of them failing at import took the collector with it.
+`ExecStart` now uses `python -m services.collector`.
+
+**The threshold flag is real now.** This ADR said "the constructor takes all
+three thresholds", which was true in Python and unreachable from a command line.
+`--disk-floor-bytes` scales all three together, which is also what keeps them
+ordered.
+
 ## Limitations
 
 - **The floor is a guess about the volume, not a measurement of it.** 1 GiB is
   a conventional figure, not a derived one. A shared volume with a noisy
-  neighbour would want more; the constructor takes all three thresholds.
+  neighbour would want more; `--disk-floor-bytes` is how to raise it.
+- **The system unit's hardening has still never run.** `User=airops`,
+  `ProtectSystem=strict`, `ReadWritePaths=` and `EnvironmentFile=/etc/…` need
+  root to install, and the soak host had no passwordless sudo. They are verified
+  by `systemd-analyze verify` and by unit tests, and that is a weaker claim than
+  having run them.
+- **journald carries almost nothing.** A 65-minute supervised run produced three
+  log lines. That is deliberate — the collector reports through metrics — but
+  with telemetry switched off a supervised collector is silent for an hour at a
+  time, and an operator tailing the journal learns only that it started.
 - **`shutil.disk_usage` reports the filesystem, not a quota.** Inside a
   container with a volume quota smaller than the filesystem, the guard will see
   space that the process cannot use.
