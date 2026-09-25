@@ -498,6 +498,20 @@ something is wrong: **the alert fires correctly and clears only when the
 condition returns and then resolves.** B and D use continuously-emitted gauges
 and cleared on their own within a minute of the condition ending.
 
+The same thing shows in the states left behind once the run was frozen:
+
+| Monitor | State after freezing | Why |
+|---|---|---|
+| A collector stale | No Data | its metric stops with the collector; the downtime suppresses the notification |
+| B spool disk critical | OK | last evaluated state, and `notify_no_data: false` |
+| C remote durability | **Alert, latched** | nothing pending, so no metric to evaluate back to OK |
+| D collector unhealthy | **Warn, latched** | health stops being emitted with the collector |
+
+**A downtime suppresses notification, not state.** Switching a monitored service
+off leaves its monitors showing whatever they last concluded, and for a
+condition-only metric that can be an alert nobody can clear. Worth knowing before
+reading a dashboard the morning after.
+
 ## Freezing the run
 
 The collector was stopped gracefully and the unit **disabled**, so a new session
