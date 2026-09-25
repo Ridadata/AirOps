@@ -25,14 +25,29 @@ data "aws_iam_policy_document" "collector_assume" {
 }
 
 data "aws_iam_policy_document" "collector_write_only" {
-  # Write, and only into the raw prefix. No GetObject: the collector never
-  # reads back what it uploaded, and a credential that cannot read is a
-  # credential worth less to whoever steals it.
+  # Write AND read, only into the raw prefix.
+  #
+  # CORRECTED. This statement granted `s3:PutObject` alone, above a comment
+  # claiming "the collector never reads back what it uploaded". That was wrong
+  # about the code: `Uploader.upload_one` calls `head_object` immediately after
+  # the PUT, deliberately, because a PUT that returns 200 and stored nothing is
+  # exactly the case a checkpoint must not record (ADR-034). HeadObject is
+  # authorised by `s3:GetObject`, so the policy as written would have made every
+  # upload a counted failure the moment anything enforced it.
+  #
+  # LocalStack does not enforce IAM, which is why the contradiction survived
+  # review and was found only when moving to a provider that does. The lesson is
+  # in ADR-040: a policy nothing enforces is a document, not a control.
+  #
+  # Read-back verification and a write-only credential are mutually exclusive.
+  # Verification wins, because it is what makes the checkpoint trustworthy.
   statement {
-    sid    = "WriteSegmentsOnly"
+    sid    = "WriteAndVerifySegments"
     effect = "Allow"
     actions = [
       "s3:PutObject",
+      # HeadObject, for the size check that follows every upload.
+      "s3:GetObject",
     ]
     resources = ["${module.raw_storage.bucket_arn}/${module.raw_storage.raw_prefix}*"]
   }
@@ -57,8 +72,10 @@ resource "aws_iam_role" "collector" {
 }
 
 resource "aws_iam_policy" "collector_write_only" {
-  name        = "airops-collector-write-only-local"
-  description = "Write spool segments into the raw prefix. No read, no delete."
+  name = "airops-collector-write-only-local"
+  # "No delete" is the claim that survives. "No read" did not -- see the
+  # statement above.
+  description = "Write spool segments into the raw prefix, and read them back to verify. Never delete."
   policy      = data.aws_iam_policy_document.collector_write_only.json
 }
 

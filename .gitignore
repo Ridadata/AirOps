@@ -39,3 +39,6 @@ htmlcov/
 .env
 .env.*
 !.env.example
+
+# Shared Terraform provider cache. Binaries, not configuration.
+.terraform-plugin-cache/
