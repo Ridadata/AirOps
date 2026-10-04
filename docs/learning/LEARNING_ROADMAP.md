@@ -7,9 +7,16 @@ you own.
 structures, the algorithm, the entry point, the failure modes, the alternatives rejected, and how you would
 rebuild it by hand.*
 
-**Scope: five deep documents + seven short checkpoints.** Compressed from seventeen. Five documents genuinely
-understood beat seventeen skimmed — and seventeen would have cost a day you do not have. **Do not write
-documentation for its own sake.**
+**Scope: RE-SCOPED to one reference document.** Originally seventeen documents, compressed to five plus
+seven checkpoints, now one: [`SYSTEM_REFERENCE.md`](SYSTEM_REFERENCE.md). Three of the seven checkpoints were
+written; the rest were not, and five documents that do not exist explain nothing.
+
+**The re-scope does not close the gate, and cannot.** The reference was written *from* the code by an
+assistant, which is exactly what the rule below forbids as evidence. It is study material: the gate is met
+when these explanations can be reconstructed unaided, and nothing written here can demonstrate that. The
+sections below remain as a study path — the questions are still the right questions.
+
+**Do not write documentation for its own sake.**
 
 ---
 

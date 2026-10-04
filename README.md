@@ -23,7 +23,7 @@ Learning: [`docs/learning/`](docs/learning/)
 | G4 | Airport metrics over a real historical day | ✅ |
 | G5 | Live OpenSky enters the same canonical model | ✅ |
 | G6 | Cloud deploys and destroys via Terraform | ⛔ [ADR-032](docs/adr/ADR-032-cloud-provider-under-a-structural-cost-constraint.md) · IaC verified against an emulator only, [ADR-033](docs/adr/ADR-033-localstack-for-iac-verification.md) |
-| G7 | Every subsystem explicable without AI | ◐ |
+| G7 | Every subsystem explicable without AI | ◐ reference written ([`SYSTEM_REFERENCE.md`](docs/learning/SYSTEM_REFERENCE.md)); the explain-it-unaided standard is not something a written document can evidence |
 
 ---
 
