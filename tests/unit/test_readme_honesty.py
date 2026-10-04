@@ -338,7 +338,12 @@ def test_ci_runs_every_suite_the_readme_says_it_runs() -> None:
     """
     workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-    if "CI runs all three" not in readme():
+    # Whitespace-collapsed, because the first version matched the raw text and a
+    # later rewrite wrapped the sentence across a newline. The claim was still
+    # there and the guard silently skipped -- a check that disables itself when
+    # prose reflows is worse than no check, because the skip looks like a pass.
+    prose = " ".join(readme().split())
+    if "CI runs all three" not in prose:
         pytest.skip("the README no longer makes this claim")
 
     assert "node --test" in workflow, "the README says CI runs the JavaScript suite; no job does"
