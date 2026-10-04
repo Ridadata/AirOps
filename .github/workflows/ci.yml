@@ -196,6 +196,23 @@ jobs:
           terraform init -input=false
           terraform validate
 
+      # The REAL environments are validated here too, and deliberately no
+      # further. `validate` needs no credentials; `plan` and `apply` would, and
+      # handing a token that can delete buckets to CI buys nothing a local run
+      # does not already give. The same compromise the R2 test suite makes by
+      # skipping without credentials.
+      #
+      # `-backend=false` because neither environment has a remote backend and
+      # init would otherwise look for state that only exists on an operator's
+      # machine.
+      - name: terraform validate (real R2 environments)
+        run: |
+          for environment in r2 r2-probe; do
+            echo "--- $environment ---"
+            terraform -chdir="infrastructure/environments/$environment" init -backend=false -input=false
+            terraform -chdir="infrastructure/environments/$environment" validate
+          done
+
       # ONE definition of apply -> clean plan -> destroy, in the test, rather
       # than the sequence written once here and once there to drift apart.
       # -rs prints skip REASONS. A run where all nine assertions skipped once
