@@ -1,52 +1,53 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="services/ui/assets/logo-dark.webp">
-    <img src="services/ui/assets/logo-light.webp" alt="AirOps" width="224">
-  </picture>
-</p>
-
-<h1 align="center">Airport arrivals reconstructed from open data</h1>
+[![AirOps — Amsterdam Schiphol arrival tracks on June 27, 2022. Flight MJF6B is highlighted in gold.](docs/images/airops.png)](docs/images/airops.png)
 
 <p align="center">
   <a href="https://github.com/Ridadata/AirOps/actions/workflows/ci.yml"><img src="https://github.com/Ridadata/AirOps/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/Python-Arrow%20%2B%20Polars-245edb" alt="Python, Arrow and Polars">
-  <img src="https://img.shields.io/badge/ClickHouse-dbt-e8ae31" alt="ClickHouse and dbt">
-  <img src="https://img.shields.io/badge/FastAPI-Read%20API-0a9383" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Python-Polars%20%2B%20Arrow-2563eb?labelColor=0d2345" alt="Python with Polars and Arrow">
+  <img src="https://img.shields.io/badge/ClickHouse-dbt-f1b947?labelColor=0d2345" alt="ClickHouse and dbt">
+  <img src="https://img.shields.io/badge/FastAPI-Read%20API-00887c?labelColor=0d2345" alt="FastAPI">
 </p>
 
 <p align="center">
-  <a href="#screens">Screens</a> · <a href="#architecture">Architecture</a> · <a href="#quickstart">Quickstart</a> · <a href="#validation">Validation</a> · <a href="#live-collector">Collector</a> · <a href="#development">Development</a>
+  <b><a href="#walkthrough">Watch the demo</a> · <a href="#architecture">Architecture</a> · <a href="#validation">Results</a> · <a href="#quickstart">Run locally</a> · <a href="#live-collector">Collector</a> · <a href="#development">Tests</a></b>
 </p>
 
-AirOps reconstructs aircraft approaches from archived ADS-B position reports. Pick an airport, inspect a busy quarter-hour, then follow an individual flight from its entry into the arrival area to its inferred touchdown.
+# AirOps
 
-[![Amsterdam Schiphol arrival dashboard with daily traffic, ASMA coverage, weather and the interval timeline](docs/screenshots/airport.png)](docs/screenshots/airport.png)
+**How long does it take an aircraft to land after it enters an airport’s arrival area?** AirOps reconstructs each approach from archived OpenSky ADS-B reports, adds the weather observed at the time, and compares the result with similar approaches.
 
-| Observations | Aircraft | Flight legs | Touchdowns | Observed ring entries |
+| Position reports | Aircraft | Flight legs | Touchdowns | Observed ring entries |
 |---:|---:|---:|---:|---:|
 | **2,425,647** | **4,970** | **18,796** | **2,555** | **2,519** |
 
-> **Historical replay, not live.** The screens cover June 20 and 27, 2022 at Amsterdam Schiphol, Brussels, Düsseldorf and Cologne Bonn. This is a non-commercial research project. Do not use these estimates for flight operations.
+The replay covers two Mondays, June 20 and 27, 2022, at Amsterdam Schiphol, Brussels, Düsseldorf and Cologne Bonn. **Historical data, not live.** For non-commercial research only. Do not use these estimates for flight operations.
 
-## Screens
+## Walkthrough
 
-### Airport · Find an arrival
+[![AirOps walkthrough from the Schiphol arrival timeline to MJF6B’s approach, then the validation dashboard](docs/screenshots/walkthrough.gif)](docs/screenshots/walkthrough.gif)
 
-On June 27, Schiphol recorded **635 reconstructed arrivals**. Select a bar to see the weather for that interval. Under **Arrivals**, filter by callsign, aircraft address, runway or the selected quarter-hour. Try `MJF6B` on runway `18C` at 09:15 UTC.
+### Follow the gold track
 
-[![The arrivals list filtered to MJF6B on runway 18C](docs/screenshots/filter.png)](docs/screenshots/filter.png)
+The cover shows traffic approaching Schiphol on June 27. The gold line follows **MJF6B** to runway **18C**, one of **635 arrivals** reconstructed that day.
 
-### Flight · Inspect the approach
+| In the dashboard | What to look for |
+|---|---|
+| [Airport timeline](docs/screenshots/airport.png) | Choose Amsterdam Schiphol and select the quarter-hour starting at 09:15 UTC. The weather panel updates with the selected interval. |
+| [Arrival list](docs/screenshots/filter.png) | Enable the interval filter, select runway `18C` and search for `MJF6B`. Open the matching row. |
+| [Flight reconstruction](docs/screenshots/flight.png) | Compare the altitude profile with the ground track. The shaded window runs from entry into the 40 NM arrival area to the inferred touchdown. |
+| [Validation dashboard](docs/screenshots/validation.png) | Switch between the two Mondays. Touchdown timing passed on both days, while daily arrival counts fell outside the accepted range on June 20. |
 
-[![MJF6B flight view showing its altitude, ground speed, ASMA window and ground track](docs/screenshots/flight.png)](docs/screenshots/flight.png)
+[![Flight MJF6B approaching Amsterdam Schiphol, with altitude, speed, transit time and ground track](docs/screenshots/flight.png)](docs/screenshots/flight.png)
 
-The Arrival Sequencing and Metering Area (ASMA) starts at a **40 NM** ring around the airport. MJF6B spent **20.5 minutes** between entry and touchdown, **9.3 minutes** above its reference transit. That difference is a comparison with similar approaches. It cannot establish why the flight took longer.
+MJF6B spent **20.5 minutes** inside the Arrival Sequencing and Metering Area (ASMA). That was **9.3 minutes longer** than the reference transit for similar approaches. The comparison alone cannot tell us whether weather, traffic or another factor caused the difference.
 
-### Validation · Check the evidence
+<details>
+<summary><strong>Open the airport and validation screens at full size</strong></summary>
 
-[![June 20 validation dashboard showing touchdown comparisons, a failed count check at Cologne Bonn and measurement limits](docs/screenshots/validation.png)](docs/screenshots/validation.png)
+[![Airport dashboard with interval traffic, ASMA coverage and weather at Schiphol](docs/screenshots/airport.png)](docs/screenshots/airport.png)
 
-On June 20, touchdown timing passed its gate while daily arrival counts failed at Cologne Bonn. Switch to June 27 to see a day when both passed. [Read the comparison](#validation).
+[![Comparison of arrival counts and touchdown timing on June 20](docs/screenshots/validation.png)](docs/screenshots/validation.png)
+
+</details>
 
 <details>
 <summary><strong>Mobile views of all three screens</strong></summary>
@@ -79,9 +80,40 @@ The dashboard reads flight and weather data from ClickHouse. The runway diagram 
 
 [System reference](docs/learning/SYSTEM_REFERENCE.md) · [Design decisions](docs/adr/) · [ASMA methodology](docs/measurements/asma_transit_and_additional_time.md) · [Reprocessing evidence](docs/measurements/ingest_idempotency.md)
 
+## Validation
+
+On both days, more than **99%** of matched touchdowns were within 30 seconds of the OPDI reference. Counting arrivals was harder. At Cologne Bonn on June 20, AirOps detected **172** arrivals while EUROCONTROL Network Manager reported **204**.
+
+[![Seven of eight airport-days met the pre-registered count threshold. Cologne Bonn on June 20 fell below it.](docs/images/arrival-counts.svg)](docs/measurements/corpus_and_results.md)
+
+The shaded band marks the pre-registered range of 0.85 to 1.05. A ratio of 1 means the daily counts agree. The June 20 Cologne Bonn ratio of **0.8431** falls below the lower bound.
+
+<details>
+<summary><strong>Compare touchdown timing, runway strips and daily counts</strong></summary>
+
+| Measurement | June 20 | June 27 |
+|---|---:|---:|
+| Observations | 1,211,528 | 1,214,119 |
+| OPDI eligible touchdowns | 1,198 | 1,384 |
+| Matched touchdowns | 1,071 | 1,232 |
+| Median signed time difference | +4.3 s | +4.5 s |
+| Matched within 30 s | 99.4% | 99.3% |
+| Physical strip agreement | 96.2% | 98.3% |
+| Airports inside the daily count band | **3 of 4 · Fail** | **4 of 4 · Pass** |
+
+</details>
+
+**What can the comparison establish?** OPDI and AirOps share OpenSky observations. Timing agreement can hide errors common to both. OPDI identifies the physical strip, so runway direction is not externally validated. OPDI also has no 40 NM crossing event to check ASMA entry against.
+
+[Rebuild results](docs/measurements/local-rebuild.md) · [Full tables and SQL](docs/measurements/corpus_and_results.md) · [Touchdown validation](docs/measurements/day3_touchdown_validation.md) · [Arrival counts](docs/measurements/tier_b1_arrival_counts.md)
+
 ## Quickstart
 
-Use Python 3.12 or 3.13 and Docker Compose. The commands below assume a populated local warehouse. For a **fresh installation**, follow the [two-day rebuild guide](docs/runbooks/local-replay.md) first. The research archives are excluded from Git.
+**Exploring the project?** The [walkthrough](#walkthrough) and [recorded results](docs/measurements/corpus_and_results.md) open directly on GitHub.
+
+**Setting up a new warehouse?** Follow the [two-day rebuild guide](docs/runbooks/local-replay.md). The source archives are excluded from Git. The guide covers the required inputs, isolated dbt environment and validation checks.
+
+**Already have the local warehouse?** Use Python 3.12 or 3.13 and Docker Compose to start the app.
 
 ```bash
 git clone https://github.com/Ridadata/AirOps.git
@@ -128,24 +160,6 @@ python -m airops.cli replay --airport EHAM --day 2022-06-27 --speed max
 
 </details>
 
-## Validation
-
-| Measurement | June 20 | June 27 |
-|---|---:|---:|
-| Observations | 1,211,528 | 1,214,119 |
-| OPDI eligible touchdowns | 1,198 | 1,384 |
-| Matched touchdowns | 1,071 | 1,232 |
-| Median signed time difference | +4.3 s | +4.5 s |
-| Matched within 30 s | 99.4% | 99.3% |
-| Physical strip agreement | 96.2% | 98.3% |
-| Airports inside the daily count band | **3 of 4 · Fail** | **4 of 4 · Pass** |
-
-**What failed?** At EDDK on June 20, AirOps detected 172 arrivals against 204 reported by EUROCONTROL Network Manager. The ratio of **0.8431** fell below the pre-registered lower bound of **0.85**. The threshold remains unchanged.
-
-**What can the comparison establish?** OPDI and AirOps share OpenSky observations. Timing agreement can hide errors common to both. OPDI identifies the physical strip, so runway direction is not externally validated. OPDI also has no 40 NM crossing event to check ASMA entry against.
-
-[Rebuild results](docs/measurements/local-rebuild.md) · [Full tables and SQL](docs/measurements/corpus_and_results.md) · [Touchdown validation](docs/measurements/day3_touchdown_validation.md) · [Arrival counts](docs/measurements/tier_b1_arrival_counts.md)
-
 ## Live collector
 
 The optional [collector](services/collector/) writes checksummed frames to disk, seals segments, uploads them and verifies object size before checkpointing. Local copies become eligible for removal only after confirmation and a grace period. The historical replay runs independently.
@@ -160,7 +174,7 @@ The run recorded **98.6%** poll completeness and a **24.6%** source timestamp ga
 
 ## Development
 
-**Status: G1–G5 passed. G6 remains open. G7 is a personal learning checkpoint.**
+**Status: G1–G5 passed. G6 covers cloud deployment and remains open. G7 is a personal learning checkpoint.**
 
 The local replay and browser views are verified. The [R2 test procedure](docs/runbooks/r2-probe.md) has been exercised offline. Live provisioning, raw bucket adoption and billing evidence remain separate. The [learning roadmap](docs/learning/LEARNING_ROADMAP.md) describes the unaided walkthrough.
 

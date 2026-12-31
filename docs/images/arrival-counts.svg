@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="510" viewBox="0 0 1280 510" font-family="Segoe UI, Arial, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">Reconstructed arrivals divided by EUROCONTROL Network Manager counts</title>
+<desc id="desc">Seven of eight airport days were inside the pre-registered range of 0.85 to 1.05. Cologne Bonn was below it on June 20.</desc>
+<rect width="1280" height="510" fill="white" rx="16"/>
+<text x="40" y="55" font-size="34" fill="#122944" font-weight="700" text-anchor="start">How closely did daily arrival counts agree?</text>
+<text x="40" y="94" font-size="22" fill="#536981" font-weight="500" text-anchor="start">AirOps arrivals ÷ EUROCONTROL Network Manager arrivals</text>
+<rect x="454.9999999999999" width="448" y="168" height="268" fill="#e7f7f2"/>
+<text x="40" y="147" font-size="20" fill="#536981" font-weight="600" text-anchor="start">Airport</text>
+<text x="680" y="147" font-size="20" fill="#00837c" font-weight="600" text-anchor="middle">Accepted range</text>
+<circle cx="987" cy="140" r="8.5" stroke="#fff" stroke-width="2.2" fill="#215ddb"/>
+<text x="1005" y="147" font-size="20" fill="#215ddb" font-weight="700" text-anchor="start">Jun 20</text>
+<path d="M1130 129l11 11-11 11-11-11Z" stroke="white" stroke-width="2.2" fill="#00837c"/>
+<text x="1148" y="147" font-size="20" fill="#00837c" font-weight="700" text-anchor="start">Jun 27</text>
+<path d="M343.0 168 L343.0 436" stroke="#bdcfdc" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="343.0" y="471" font-size="19" fill="#536981" font-weight="400" text-anchor="middle">0.80</text>
+<path d="M454.9999999999999 168 L454.9999999999999 436" stroke="#bdcfdc" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="454.9999999999999" y="471" font-size="19" fill="#536981" font-weight="400" text-anchor="middle">0.85</text>
+<path d="M567.0 168 L567.0 436" stroke="#bdcfdc" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="567.0" y="471" font-size="19" fill="#536981" font-weight="400" text-anchor="middle">0.90</text>
+<path d="M678.9999999999998 168 L678.9999999999998 436" stroke="#bdcfdc" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="678.9999999999998" y="471" font-size="19" fill="#536981" font-weight="400" text-anchor="middle">0.95</text>
+<path d="M790.9999999999999 168 L790.9999999999999 436" stroke="#62809f" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="790.9999999999999" y="471" font-size="19" fill="#536981" font-weight="700" text-anchor="middle">1.00</text>
+<path d="M903.0 168 L903.0 436" stroke="#bdcfdc" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="903.0" y="471" font-size="19" fill="#536981" font-weight="400" text-anchor="middle">1.05</text>
+<path d="M40 168 L1240 168" stroke="#d8e2ed" stroke-width="1.4" stroke-dasharray="none"/>
+<text x="40" y="210" font-size="21" fill="#536981" font-weight="600" text-anchor="start">EHAM</text>
+<text x="124" y="210" font-size="23" fill="#122944" font-weight="600" text-anchor="start">Amsterdam</text>
+<circle cx="731.64" cy="193" r="8.5" stroke="#fff" stroke-width="2.2" fill="#215ddb"/>
+<text x="1099" y="210" font-size="23" fill="#132944" font-weight="500" text-anchor="end">0.9735</text>
+<path d="M749.56 200l11 11-11 11-11-11Z" stroke="white" stroke-width="2.2" fill="#00837c"/>
+<text x="1240" y="210" font-size="23" fill="#132944" font-weight="500" text-anchor="end">0.9815</text>
+<path d="M40 235 L1240 235" stroke="#d8e2ed" stroke-width="1.4" stroke-dasharray="none"/>
+<text x="40" y="277" font-size="21" fill="#536981" font-weight="600" text-anchor="start">EBBR</text>
+<text x="124" y="277" font-size="23" fill="#122944" font-weight="600" text-anchor="start">Brussels</text>
+<circle cx="900.7599999999998" cy="260" r="8.5" stroke="#fff" stroke-width="2.2" fill="#215ddb"/>
+<text x="1099" y="277" font-size="23" fill="#132944" font-weight="500" text-anchor="end">1.0490</text>
+<path d="M888.6640000000001 267l11 11-11 11-11-11Z" stroke="white" stroke-width="2.2" fill="#00837c"/>
+<text x="1240" y="277" font-size="23" fill="#132944" font-weight="500" text-anchor="end">1.0436</text>
+<path d="M40 302 L1240 302" stroke="#d8e2ed" stroke-width="1.4" stroke-dasharray="none"/>
+<text x="40" y="344" font-size="21" fill="#536981" font-weight="600" text-anchor="start">EDDL</text>
+<text x="124" y="344" font-size="23" fill="#122944" font-weight="600" text-anchor="start">Düsseldorf</text>
+<circle cx="772.8559999999999" cy="327" r="8.5" stroke="#fff" stroke-width="2.2" fill="#215ddb"/>
+<text x="1099" y="344" font-size="23" fill="#132944" font-weight="500" text-anchor="end">0.9919</text>
+<path d="M755.8319999999998 334l11 11-11 11-11-11Z" stroke="white" stroke-width="2.2" fill="#00837c"/>
+<text x="1240" y="344" font-size="23" fill="#132944" font-weight="500" text-anchor="end">0.9843</text>
+<path d="M40 369 L1240 369" stroke="#d8e2ed" stroke-width="1.4" stroke-dasharray="none"/>
+<text x="40" y="411" font-size="21" fill="#536981" font-weight="600" text-anchor="start">EDDK</text>
+<text x="124" y="411" font-size="23" fill="#122944" font-weight="600" text-anchor="start">Cologne Bonn</text>
+<circle cx="439.5439999999998" cy="394" r="8.5" stroke="#fff" stroke-width="2.2" fill="#bb3341"/>
+<text x="1099" y="411" font-size="23" fill="#bb3341" font-weight="700" text-anchor="end">0.8431</text>
+<path d="M510.9999999999999 401l11 11-11 11-11-11Z" stroke="white" stroke-width="2.2" fill="#00837c"/>
+<text x="1240" y="411" font-size="23" fill="#132944" font-weight="500" text-anchor="end">0.8750</text>
+<path d="M40 436 L1240 436" stroke="#d8e2ed" stroke-width="1.4" stroke-dasharray="none"/>
+<text x="40" y="473" font-size="19" fill="#536981" font-weight="500" text-anchor="start">1.00 = equal counts</text>
+</svg>
