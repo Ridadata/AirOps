@@ -11,8 +11,8 @@ services:
     image: clickhouse/clickhouse-server:24.8-alpine
     container_name: airops-clickhouse
     ports:
-      - "8123:8123"   # HTTP interface (clickhouse-connect uses this)
-      - "9000:9000"   # native protocol
+      - "127.0.0.1:8123:8123"   # HTTP interface (clickhouse-connect uses this)
+      - "127.0.0.1:9000:9000"   # native protocol
     ulimits:
       nofile: { soft: 262144, hard: 262144 }
     environment:
@@ -40,7 +40,7 @@ services:
     image: localstack/localstack:4.9
     container_name: airops-localstack
     ports:
-      - "4566:4566"   # the single edge port every emulated AWS API speaks
+      - "127.0.0.1:4566:4566"   # the single edge port every emulated AWS API speaks
     environment:
       SERVICES: s3,iam          # only what the Terraform here actually uses
       DEBUG: "0"
@@ -63,7 +63,7 @@ services:
   # nothing at all requires no application change.
   #
   # Credentials come from the environment and are never committed. With DD_API_KEY
-  # unset the container simply does not start, and the collector carries on --
+  # absent, leave this profile off. The collector carries on independently --
   # `OTEL_EXPORTER_OTLP_ENDPOINT` unset makes every instrument a no-op, so
   # telemetry is opt-in rather than a dependency.
   #
@@ -75,7 +75,7 @@ services:
     container_name: airops-datadog-agent
     profiles: ["telemetry"]
     environment:
-      DD_API_KEY: ${DD_API_KEY:?DD_API_KEY must be set in the environment}
+      DD_API_KEY: ${DD_API_KEY:-}
       DD_SITE: ${DD_SITE:-us5.datadoghq.com}
       DD_HOSTNAME: airops-local
       # Accept OTLP over HTTP from the collector process on the host.
@@ -86,7 +86,7 @@ services:
       DD_LOGS_ENABLED: "false"
       DD_PROCESS_AGENT_ENABLED: "false"
     ports:
-      - "4318:4318"   # OTLP/HTTP -- what OTEL_EXPORTER_OTLP_ENDPOINT points at
+      - "127.0.0.1:4318:4318"   # OTLP/HTTP -- what OTEL_EXPORTER_OTLP_ENDPOINT points at
     healthcheck:
       test: ["CMD", "agent", "health"]
       interval: 10s

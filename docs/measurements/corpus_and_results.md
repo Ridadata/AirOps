@@ -118,9 +118,9 @@ is adjusted after seeing the result is not a gate.
 
 | Suite | Count | Runs in CI |
 |---|---|---|
-| Python unit | 613 | yes |
+| Python unit | 617 | yes |
 | Python integration | 51 | yes, against ClickHouse and LocalStack services |
-| JavaScript | 49 | yes, `node --test` in its own job |
+| JavaScript | 53 | yes, `node --test` in its own job |
 
 Four integration tests skip where the dbt mart has not been built, which is what
 CI gets from `airops migrate` alone. They skip with a stated reason rather than

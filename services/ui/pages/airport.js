@@ -1,5 +1,6 @@
 // Airport screen: a day of arrivals, what it cost, and under what weather.
 
+import { filterArrivals } from "../lib/arrivals.js";
 import { runwayDiagram } from "../charts/runway-diagram.js";
 import { timelineChart, timelineLegend } from "../charts/timeline.js";
 import * as api from "../lib/api.js";
@@ -193,7 +194,7 @@ function intervalsTable(intervals, { onSelect, selectedIndex }) {
 
 function arrivalsTable(list, onOpenFlight) {
   if (!list || !list.arrivals.length) {
-    return stateBlock("empty", "No arrivals detected", "Nothing landed here on this day.");
+    return stateBlock("empty", "No arrivals detected", "No reconstructed arrivals are available for this day.");
   }
   const rows = list.arrivals.map((a) =>
     el(
@@ -259,7 +260,7 @@ export async function render(container, ctx) {
   const withData = airportsList.filter((a) => a.days_available.length);
   if (!withData.length) {
     clear(container).append(
-      stateBlock("empty", "No airport data loaded", "Run the pipeline for at least one corpus day.")
+      stateBlock("empty", "No airport data loaded", "Build the airport mart with dbt. See docs/runbooks/local-replay.md.")
     );
     return;
   }
@@ -306,7 +307,7 @@ export async function render(container, ctx) {
   const data = await api.settle({
     timeline: api.intervals(icao, day),
     previous: previousDay ? api.intervals(icao, previousDay) : Promise.resolve(null),
-    arrivals: api.arrivals(icao, day),
+    arrivals: api.arrivals(icao, day, 2000),
     runways: api.runways(icao),
   });
 
@@ -353,7 +354,42 @@ export async function render(container, ctx) {
   const weatherHost = el("div", {});
   const tableHost = el("div", {});
 
+  const list = data.arrivals.value;
+  const arrivalRows = list?.arrivals ?? [];
+  const filter = el("input", { type: "search", placeholder: "Callsign or ICAO24", "aria-label": "Filter arrivals" });
+  const runways = [...new Set(arrivalRows.map((row) => row.runway_ident).filter(Boolean))].sort();
+  const runway = el("select", { "aria-label": "Filter by runway" },
+    el("option", { value: "" }, "All runways"),
+    runways.map((r) => el("option", { value: r }, r)),
+    el("option", { value: "unknown" }, "Unassigned")
+  );
+  const within = el("input", { type: "checkbox" });
+  const intervalLabel = el("span", {});
+  const count = el("span", { class: "hint", role: "status" });
+  const arrivalsHost = el("div", {});
+  function refreshArrivals() {
+    if (!list) return;
+    const start = intervals[selectedIndex].interval_start;
+    intervalLabel.textContent = hhmm(start) + " UTC only (15 min)";
+    const matches = filterArrivals(arrivalRows, filter.value, runway.value, within.checked ? start : null);
+    count.textContent = matches.length + " of " + list.returned + (list.truncated ? " loaded · truncated" : " arrivals");
+    clear(arrivalsHost).append(matches.length || !arrivalRows.length
+      ? arrivalsTable({ arrivals: matches }, (legId) => navigate("flight", { leg_id: legId }))
+      : stateBlock("empty", "No matching flights", "Try a different callsign, runway or interval."));
+  }
+  filter.addEventListener("input", refreshArrivals);
+  runway.addEventListener("change", refreshArrivals);
+  within.addEventListener("change", refreshArrivals);
+  const toolbar = el("div", { class: "arrival-tools" }, filter, runway,
+    el("label", {}, within, intervalLabel),
+    el("button", { type: "button", class: "btn btn--ghost", onclick: () => {
+      filter.value = runway.value = "";
+      within.checked = false;
+      refreshArrivals();
+    } }, "Reset"), count);
+
   const paint = () => {
+    refreshArrivals();
     clear(chartHost).append(
       timelineChart(intervals, { onSelect: select, selectedIndex }) ??
         stateBlock("empty", "Nothing to plot")
@@ -363,7 +399,10 @@ export async function render(container, ctx) {
   };
   const select = (_iv, index) => {
     selectedIndex = index;
+    const previous = tableHost.querySelector(".table-wrap");
+    const position = previous && { top: previous.scrollTop, left: previous.scrollLeft };
     paint();
+    if (position) tableHost.querySelector(".table-wrap")?.scrollTo(position);
   };
 
   const deltaOpts = previousDay ? { label: previousDay } : {};
@@ -489,7 +528,7 @@ export async function render(container, ctx) {
           "span",
           { class: "hint" },
           data.arrivals.ok
-            ? `${data.arrivals.value.returned} shown${data.arrivals.value.truncated ? " (truncated)" : ""} · select one to inspect`
+            ? "Select a flight to inspect its approach"
             : ""
         )
       ),
@@ -497,7 +536,7 @@ export async function render(container, ctx) {
         "div",
         { class: "panel__body panel__body--flush" },
         data.arrivals.ok
-          ? arrivalsTable(data.arrivals.value, (legId) => navigate("flight", { leg_id: legId }))
+          ? [toolbar, arrivalsHost]
           : stateBlock("error", "Could not load arrivals", data.arrivals.error)
       )
     )

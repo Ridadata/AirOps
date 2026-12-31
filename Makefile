@@ -5,6 +5,7 @@
 # can be run directly, so the Makefile is documentation of the interface and the
 # path CI uses -- not a hard dependency. See README.
 PY ?= python
+DBT_BIN := $(if $(wildcard .venv-dbt/Scripts),Scripts,bin)
 DAY ?= 2022-06-27
 
 .PHONY: help bootstrap up down migrate ingest query test lint fmt check bench census clean
@@ -17,7 +18,7 @@ bootstrap:  ## install dependencies and pre-commit hooks
 	$(PY) -m pre_commit install
 
 up:         ## start ClickHouse
-	docker compose up -d clickhouse
+	docker compose up -d --wait clickhouse
 
 down:       ## stop ClickHouse
 	docker compose down
@@ -81,12 +82,12 @@ dbt-venv:   ## create the isolated dbt environment (once)
 	# this project imports, and installing it alongside the application pinned
 	# pathspec back to 0.12 and broke mypy outright. Two tools, two dependency
 	# trees, no shared blast radius.
-	python -m venv .venv-dbt
-	.venv-dbt/Scripts/python -m pip install -q --upgrade pip
-	.venv-dbt/Scripts/python -m pip install -q "dbt-clickhouse==1.10.2"
+	$(PY) -m venv .venv-dbt
+	.venv-dbt/$(DBT_BIN)/python -m pip install -q --upgrade pip
+	.venv-dbt/$(DBT_BIN)/python -m pip install -q "dbt-clickhouse==1.10.2"
 
 dbt:        ## build the marts and run their data tests (needs ClickHouse up)
-	cd analytics/dbt_airops && DBT_PROFILES_DIR=$$(pwd) ../../.venv-dbt/Scripts/dbt build
+	cd analytics/dbt_airops && DBT_PROFILES_DIR=$$(pwd) ../../.venv-dbt/$(DBT_BIN)/dbt build
 
 bench:      ## pydantic vs columnar benchmark
 	$(PY) -m benchmarks.pydantic_vs_arrow

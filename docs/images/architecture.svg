@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="614" viewBox="0 0 1200 614" font-family="Segoe UI, Arial, sans-serif">
+<title>AirOps data flow</title>
+<desc>Archived OpenSky data and a separate collector share a canonical model. Replay uses ClickHouse, Python and dbt to produce flight events and interval metrics for a read-only API. OPDI and EUROCONTROL provide comparison data.</desc>
+<defs>
+  <linearGradient id="bg" x2="1" y2="0.35"><stop stop-color="#071329"/><stop offset="1" stop-color="#112648"/></linearGradient>
+  <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5 0 7Z" fill="#79acff"/></marker>
+  <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1" fill="#a8d6ff" opacity=".13"/></pattern>
+</defs>
+<rect width="1200" height="614" rx="20" fill="url(#bg)"/>
+<rect width="1200" height="614" rx="20" fill="url(#grid)"/>
+<g fill="#f1f7ff" font-weight="700">
+<text x="40" y="58" font-size="34">From a position report to an arrival</text>
+<text x="1160" y="54" text-anchor="end" font-size="17" letter-spacing="3" fill="#84b6ff">AIROPS   /   DATA FLOW</text>
+</g>
+<g font-size="16" font-weight="bold" letter-spacing="2" fill="#8fbfff">
+<text x="40" y="118">01   SOURCES</text><text x="334" y="118">02   NORMALISE</text><text x="632" y="118">03   RECONSTRUCT</text><text x="937" y="118">04   EXPLORE</text>
+</g>
+<g stroke="#325682" fill="#132b4b">
+<rect x="40" y="142" width="239" height="112" rx="12"/>
+<rect x="334" y="142" width="242" height="112" rx="12"/>
+<rect x="632" y="142" width="250" height="112" rx="12"/>
+<rect x="937" y="142" width="223" height="112" rx="12" stroke="#54d7c8"/>
+<rect x="40" y="312" width="239" height="112" rx="12"/>
+<rect x="334" y="312" width="242" height="112" rx="12"/>
+<rect x="632" y="312" width="250" height="112" rx="12"/>
+<rect x="937" y="312" width="223" height="112" rx="12" stroke="#54d7c8"/>
+<rect x="40" y="480" width="536" height="97" rx="12" stroke-dasharray="5 5"/>
+<rect x="632" y="480" width="528" height="97" rx="12" stroke="#7c83cb"/>
+</g>
+<g fill="none" stroke="#79acff" stroke-width="2.5" marker-end="url(#arrow)">
+<path d="M279 198H328"/><path d="M576 198H626"/><path d="M882 198H931"/>
+<path d="M757 254V306"/><path d="M882 368H909V232H931"/>
+<path d="M1049 254V306"/><path d="M279 368H328"/><path d="M576 368H626"/>
+<path d="M757 424V474"/><path d="M1140 480V430"/>
+<path d="M300 480V277H455V260" stroke-dasharray="6 6"/>
+</g>
+<g fill="#f2f6ff" font-weight="600" font-size="23">
+<text x="59" y="179">OpenSky archives</text><text x="354" y="179">Canonical model</text><text x="652" y="179">Python + ClickHouse</text><text x="957" y="179" fill="#78e6d3">FastAPI</text>
+<text x="59" y="349">Weather + runways</text><text x="354" y="349">Reference data</text><text x="652" y="349">dbt airport mart</text><text x="957" y="349" fill="#78e6d3">Browser views</text>
+<text x="59" y="519">Optional live collector</text><text x="652" y="519">Validation results in ClickHouse</text>
+</g>
+<g fill="#c4d5ed" font-size="19">
+<text x="59" y="211">ADS-B state vectors</text><text x="59" y="237">Two recorded days</text>
+<text x="354" y="211">Pydantic contract</text><text x="354" y="237">Arrow batches</text>
+<text x="652" y="211">Legs and touchdowns</text><text x="652" y="237">ASMA entry and transit</text>
+<text x="957" y="211">Read-only queries</text><text x="957" y="237">Provenance</text>
+<text x="59" y="381">IEM METAR</text><text x="59" y="407">OurAirports</text>
+<text x="354" y="381">Weather reports</text><text x="354" y="407">Runway geometry</text>
+<text x="652" y="381">15-minute intervals</text><text x="652" y="407">Coverage and weather</text>
+<text x="957" y="381">Airport · Flight</text><text x="957" y="407">Validation</text>
+<text x="59" y="552">CRC spool → sealed files → verified object storage</text>
+<text x="652" y="552">OPDI timings and EUROCONTROL daily counts</text>
+</g></svg>

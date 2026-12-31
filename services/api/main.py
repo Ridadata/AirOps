@@ -25,6 +25,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
+from clickhouse_connect.driver.exceptions import ClickHouseError
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -69,8 +70,16 @@ def _rows(sql: str) -> list[dict[str, Any]]:
     constrained by FastAPI's own types -- `date` objects and ICAO codes checked
     against the configured set -- so no free text reaches the database.
     """
-    result = _client().query(sql)
-    return [dict(zip(result.column_names, row, strict=True)) for row in result.result_rows]
+    try:
+        with _client() as client:
+            result = client.query(sql)
+            return [dict(zip(result.column_names, row, strict=True)) for row in result.result_rows]
+    except (ClickHouseError, OSError) as exc:
+        raise HTTPException(
+            503,
+            "Could not read the local warehouse. Check ClickHouse, migrations and the dbt build. "
+            "See docs/runbooks/local-replay.md.",
+        ) from exc
 
 
 def _now() -> datetime:
@@ -118,6 +127,14 @@ _INTERVAL_COLUMNS = (
 @app.get("/v1/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/v1/ready")
+def ready() -> dict[str, str]:
+    """Check for a populated airport mart independently of process liveness."""
+    if not _rows("SELECT interval_start FROM airport_interval_15m LIMIT 1"):
+        raise HTTPException(503, "Empty airport mart. See docs/runbooks/local-replay.md.")
+    return {"status": "ready"}
 
 
 @app.get("/v1/airports", response_model=list[AirportSummary])
@@ -389,12 +406,6 @@ def validation_summary(
     a different thing from the measurement that was published.
     """
     where = f" WHERE day = '{day}'" if day else ""
-    # LATEST measurement per metric. The table is insert-only on purpose -- a
-    # result is a measurement taken at a point in time and overwriting it would
-    # erase what was claimed and when -- so re-running validation legitimately
-    # leaves several rows per metric. Serving all of them would show a metric
-    # twice with different verdicts, which is exactly what happened when a
-    # mislabelled gate was corrected.
     # LATEST ROW per metric, via LIMIT BY rather than argMax.
     #
     # The table is insert-only on purpose -- a result is a measurement taken at

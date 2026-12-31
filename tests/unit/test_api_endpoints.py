@@ -501,3 +501,27 @@ def test_search_hits_carry_navigation_parameters(
     for hit in client.get("/v1/search?q=AMS").json()["hits"]:
         assert hit["screen"] in {"airport", "flight", "validation"}
         assert hit["params"]
+
+
+def test_ready_requires_data(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    stub_rows(monkeypatch, lambda sql: [])
+    assert client.get("/v1/ready").status_code == 503
+    assert client.get("/v1/health").status_code == 200
+
+
+def test_ready_reports_populated_mart(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    stub_rows(monkeypatch, lambda sql: [interval_row()])
+    assert client.get("/v1/ready").json() == {"status": "ready"}
+
+
+def test_database_failure_is_actionable_and_redacted(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable() -> None:
+        raise main.ClickHouseError("internal database details")
+
+    monkeypatch.setattr(main, "_client", unavailable)
+    response = client.get("/v1/airports")
+    assert response.status_code == 503
+    assert "local-replay.md" in response.text
+    assert "internal database details" not in response.text

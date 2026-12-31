@@ -29,7 +29,7 @@ export function parseUrl(search) {
   const screen = q.get("screen");
   const params = {};
   for (const [k, v] of q.entries()) if (k !== "screen") params[k] = v;
-  return { screen: screen && screen in SCREENS ? screen : "airport", params };
+  return { screen: screen && Object.hasOwn(SCREENS, screen) ? screen : "airport", params };
 }
 
 /** Build a query string. Exported for testing. */
@@ -42,12 +42,14 @@ export function buildUrl(screen, params = {}) {
 }
 
 let current = { screen: null, params: {} };
+const lastView = new Map();
 
 function navigate(screen, params = {}, { replace = false } = {}) {
   const url = buildUrl(screen, params);
   if (replace) history.replaceState({}, "", url);
   else history.pushState({}, "", url);
   route();
+  window.scrollTo(0, 0);
 }
 
 // --- chrome ------------------------------------------------------------------
@@ -185,19 +187,24 @@ function buildSearch() {
   });
   const results = el("div", { class: "search__results", hidden: true, role: "listbox" });
 
+  let generation = 0;
   const close = () => {
+    generation++;
+    clearTimeout(timer);
     results.hidden = true;
     clear(results);
   };
 
   let timer = null;
   input.addEventListener("input", () => {
-    clearTimeout(timer);
+    close();
+    const pending = generation;
     const term = input.value.trim();
     if (term.length < 2) return close();
     timer = setTimeout(async () => {
       try {
         const { hits } = await api.search(term);
+        if (pending !== generation) return;
         clear(results);
         if (!hits.length) {
           results.append(el("div", { class: "search__hit" }, el("small", {}, "No matches")));
@@ -224,7 +231,7 @@ function buildSearch() {
         }
         results.hidden = false;
       } catch {
-        close();
+        if (pending === generation) close();
       }
     }, 180);
   });
@@ -273,7 +280,8 @@ function buildTopbar() {
           class: "nav__link",
           type: "button",
           dataset: { screen: key },
-          onclick: () => navigate(key, key === current.screen ? current.params : {}),
+          "aria-label": def.label,
+          onclick: () => navigate(key, lastView.get(key) ?? {}),
         },
         icon(def.icon, { size: 16 }),
         el("span", {}, def.label)
@@ -320,6 +328,8 @@ function markActive(screen) {
 async function route() {
   const { screen, params } = parseUrl(location.search);
   current = { screen, params };
+  lastView.set(screen, params);
+  const active = current;
   markActive(screen);
   document.body.classList.toggle("theme-dark", DARK_SCREENS.has(screen));
 
@@ -335,8 +345,14 @@ async function route() {
 
   try {
     const module = await SCREENS[screen].load();
-    await module.render(host, { params, navigate, setHero, setProvenance });
+    if (current !== active) return;
+    // A slower request from an earlier visit must never overwrite a newer view.
+    const content = el("div", { class: "route-content" });
+    clear(host).append(content);
+    const guard = (fn) => (...args) => { if (current === active) fn(...args); };
+    await module.render(content, { params, navigate, setHero: guard(setHero), setProvenance: guard(setProvenance) });
   } catch (error) {
+    if (current !== active) return;
     setHero(null);
     clear(host).append(
       stateBlock("error", "Something went wrong loading this view", error?.message || String(error))

@@ -1,6 +1,5 @@
-# CI reflects what exists TODAY. No Terraform scan, no container scan, no dbt
-# build -- those components do not exist yet, and a workflow that references
-# them would be aspiration, not verification.
+# CI uses empty local services. Rebuilding licensed inputs and running the real
+# provider probe are operator tasks, separate from this workflow.
 #
 # Integration services DO exist now, so there is a second job for them. Tests
 # that run only on the machine that wrote them are tests nobody runs; this
@@ -186,6 +185,12 @@ jobs:
       # exists for a development machine whose security product breaks the
       # plugin handshake; a clean Linux runner does not need it, and the test
       # detects which of the two it is looking at.
+      - name: Check local startup without telemetry credentials
+        run: docker compose config --quiet
+
+      - name: Exercise the probe wrapper without a provider
+        run: bash tests/offline-probe.sh
+
       - name: terraform fmt
         working-directory: infrastructure
         run: terraform fmt -check -recursive
