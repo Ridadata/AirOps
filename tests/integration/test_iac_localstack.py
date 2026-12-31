@@ -270,7 +270,7 @@ def test_an_overwrite_creates_a_second_version(s3) -> None:
 # --- IAM, shape only ---------------------------------------------------------
 
 
-def test_the_collector_policy_exists_and_is_write_only(stack) -> None:
+def test_collector_can_write_and_verify_only_raw_segments_and_never_delete(stack) -> None:
     """SHAPE ONLY. LocalStack Community does not enforce IAM, so this asserts
     what the document SAYS, never that a denied call was denied. ADR-033 states
     the same limitation in prose."""
@@ -301,10 +301,21 @@ def test_the_collector_policy_exists_and_is_write_only(stack) -> None:
         value = statement["Action"]
         return [value] if isinstance(value, str) else list(value)
 
-    write = statements["WriteSegmentsOnly"]
-    assert write["Effect"] == "Allow"
-    assert actions(write) == ["s3:PutObject"]
-    # No read. A credential that cannot read is worth less to whoever steals it.
-    assert "s3:GetObject" not in actions(write)
-    # And an explicit Deny on deletion, because raw is never deleted.
-    assert statements["NeverDeleteRaw"]["Effect"] == "Deny"
+    def resources(statement):
+        value = statement["Resource"]
+        return [value] if isinstance(value, str) else list(value)
+
+    # ADR-040: the uploader verifies each PUT with HEAD, which requires GetObject.
+    # The old policy name survives for compatibility, but its grants have changed.
+    assert len(document["Statement"]) == 2
+    bucket = f"arn:aws:s3:::{BUCKET}"
+    upload = statements["WriteAndVerifySegments"]
+    assert upload["Effect"] == "Allow"
+    assert sorted(actions(upload)) == ["s3:GetObject", "s3:PutObject"]
+    assert resources(upload) == [f"{bucket}/{PREFIX}*"]
+
+    deny = statements["NeverDeleteRaw"]
+    assert deny["Effect"] == "Deny"
+    assert sorted(actions(deny)) == ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    assert resources(deny) == [f"{bucket}/*"]
+    assert "Condition" not in deny
