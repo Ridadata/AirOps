@@ -61,7 +61,11 @@ On June 20, touchdown timing passed its gate while daily arrival counts failed a
 
 ## Architecture
 
-[![AirOps data flow from historical observations and weather through the canonical contract, ClickHouse, dbt, FastAPI and three views](docs/images/architecture.svg)](docs/images/architecture.svg)
+[![AirOps data flow from historical observations and weather through the canonical contract, ClickHouse, dbt, FastAPI and three views](docs/images/architecture.png)](docs/images/architecture.png)
+
+[Vector diagram](docs/images/architecture.svg) · [Download high-resolution PNG](docs/images/architecture.png)
+
+The dashboard reads flight and weather data from ClickHouse. The runway diagram uses the OurAirports snapshot directly. OPDI and EUROCONTROL supply separate checks on reconstructed flights.
 
 | Stage | What happens | Implementation |
 |---|---|---|

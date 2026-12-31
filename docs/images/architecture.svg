@@ -1,53 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="614" viewBox="0 0 1200 614" font-family="Segoe UI, Arial, sans-serif">
-<title>AirOps data flow</title>
-<desc>Archived OpenSky data and a separate collector share a canonical model. Replay uses ClickHouse, Python and dbt to produce flight events and interval metrics for a read-only API. OPDI and EUROCONTROL provide comparison data.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 918" width="1440" height="918" role="img" aria-labelledby="title desc" font-family="Segoe UI, Arial, sans-serif">
+<title id="title">AirOps system architecture</title>
+<desc id="desc">OpenSky archives feed a canonical model. AirOps reconstructs flights and stores events, weather, dbt intervals and validation results in ClickHouse. FastAPI serves airport, flight and validation views. Optional live collection uses a durable spool and object storage.</desc>
 <defs>
-  <linearGradient id="bg" x2="1" y2="0.35"><stop stop-color="#071329"/><stop offset="1" stop-color="#112648"/></linearGradient>
-  <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5 0 7Z" fill="#79acff"/></marker>
-  <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1" fill="#a8d6ff" opacity=".13"/></pattern>
+<marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M1 1 7 4 1 7" fill="none" stroke="#4274cc" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<path id="plane" d="M-2-19Q0-25 2-19L3-6 19 5V9L3 3 2 14 8 19V22L0 20-8 22V19L-2 14-3 3-19 9V5L-3-6Z"/>
 </defs>
-<rect width="1200" height="614" rx="20" fill="url(#bg)"/>
-<rect width="1200" height="614" rx="20" fill="url(#grid)"/>
-<g fill="#f1f7ff" font-weight="700">
-<text x="40" y="58" font-size="34">From a position report to an arrival</text>
-<text x="1160" y="54" text-anchor="end" font-size="17" letter-spacing="3" fill="#84b6ff">AIROPS   /   DATA FLOW</text>
+<rect width="1440" height="918" fill="#fff"/>
+<text x="50" y="66" font-size="44" font-weight="700" fill="#195CCB" letter-spacing="-1.4">AirOps</text>
+<path d="M218 34v36" fill="none" stroke="#CBD8E7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<text x="245" y="66" font-size="39" font-weight="650" fill="#0D2345" letter-spacing="-1">System architecture</text>
+<path d="M996 72Q1130 -12 1256 51T1380 33" fill="none" stroke="#97B8EE" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 8" />
+<circle cx="996" cy="72" r="6" fill="#fff" stroke="#195CCB" stroke-width="3"/><use href="#plane" transform="translate(1378 35) rotate(45)" fill="#195CCB"/>
+<path d="M50 106H1390" fill="none" stroke="#CBD8E7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<text x="50" y="159" font-size="19" font-weight="700" fill="#195CCB" letter-spacing="2">01   DATA SOURCES</text>
+<text x="451" y="159" font-size="19" font-weight="700" fill="#195CCB" letter-spacing="2">02   PROCESSING  &amp;  STORAGE</text>
+<text x="1060" y="159" font-size="19" font-weight="700" fill="#195CCB" letter-spacing="2">03   ACCESS  &amp;  VIEWS</text>
+<rect x="50" y="190" width="342" height="111" rx="14" fill="white" stroke="#CBD8E7" stroke-width="1.7"/>
+<path d="M12 2a10 10 0 1 0 10 10M12 6a6 6 0 1 0 6 6M12 12 21 3M12 10a2 2 0 1 0 2 2" transform="translate(71 216) scale(1.5)" fill="none" stroke="#195CCB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="127" y="230" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">OpenSky</text>
+<text x="127" y="262" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Archived ADS-B reports</text>
+<path d="M393 245h50" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<rect x="50" y="325" width="342" height="111" rx="14" fill="white" stroke="#CBD8E7" stroke-width="1.7"/>
+<path d="M6 2h12l4 20H2ZM12 5v2m0 3v3m0 3v3M6 19l.5-3m11 0 .5 3" transform="translate(71 351) scale(1.5)" fill="none" stroke="#195CCB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="127" y="365" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">OurAirports</text>
+<text x="127" y="397" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Airport and runway data</text>
+<path d="M393 380h50" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<rect x="50" y="460" width="342" height="111" rx="14" fill="white" stroke="#CBD8E7" stroke-width="1.7"/>
+<path d="M6 17a4 4 0 0 1 0-8 6 6 0 0 1 12 0 4 4 0 0 1 0 8ZM8 20l-1 2m6-2-1 2m6-2-1 2" transform="translate(71 486) scale(1.5)" fill="none" stroke="#195CCB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="127" y="500" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">IEM METAR</text>
+<text x="127" y="532" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Weather observations</text>
+<path d="M393 515h50" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<rect x="50" y="595" width="342" height="111" rx="14" fill="white" stroke="#CBD8E7" stroke-width="1.7"/>
+<path d="M5 4h14v17H5zM9 2h6v4H9zM8 13l3 3 5-6" transform="translate(71 621) scale(1.5)" fill="none" stroke="#6046B4" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="127" y="635" font-size="21" font-weight="700" fill="#0D2345" letter-spacing="0">OPDI + EUROCONTROL</text>
+<text x="127" y="667" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Times and arrival counts</text>
+<path d="M393 650h50" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<rect x="451" y="190" width="550" height="516" rx="18" fill="#F6F9FE" stroke="#B8CCEC" stroke-width="1.7"/>
+<path d="M3 4h18v16H3zM3 9h18M9 9v11m6-11v11M3 14h18" transform="translate(477 218) scale(1.5)" fill="none" stroke="#195CCB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="533" y="232" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">Canonical observations</text>
+<text x="533" y="264" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Pydantic schema · Arrow batches</text>
+<path d="M544 313h320" fill="none" stroke="#D6E1F2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<path d="M495 281v55" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<path d="M7 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm0 0h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h8m0 0a2.5 2.5 0 1 0 5 0 2.5 2.5 0 0 0-5 0Z" transform="translate(477 353) scale(1.5)" fill="none" stroke="#195CCB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="533" y="367" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">Flight reconstruction</text>
+<text x="533" y="399" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Legs, touchdowns, ASMA transit</text>
+<path d="M544 448h320" fill="none" stroke="#D6E1F2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<path d="M495 416v55" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<path d="M3 3v18h19M8 17v-5m6 5V5m6 12V9" transform="translate(477 488) scale(1.5)" fill="none" stroke="#195CCB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="533" y="502" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">Airport metrics</text>
+<text x="533" y="534" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">15-minute intervals with dbt</text>
+<path d="M544 583h320" fill="none" stroke="#D6E1F2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<path d="M12 2l9 4v6q0 6-9 10-9-4-9-10V6ZM8 12l3 3 5-6" transform="translate(477 623) scale(1.5)" fill="none" stroke="#6046B4" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="533" y="637" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">Validation</text>
+<text x="533" y="669" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Timing, strips and arrival counts</text>
+<rect x="895" y="209" width="86" height="478" rx="12" fill="#E5EEFE" stroke="none" stroke-width="1.7"/>
+<path d="M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0v12a9 3.5 0 0 0 18 0V6m-18 6a9 3.5 0 0 0 18 0" transform="translate(918 238) scale(1.7)" fill="none" stroke="#195CCB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(927 359) rotate(90)">
+<text x="0" y="0" font-size="31" font-weight="700" fill="#195CCB" letter-spacing="0">ClickHouse</text>
 </g>
-<g font-size="16" font-weight="bold" letter-spacing="2" fill="#8fbfff">
-<text x="40" y="118">01   SOURCES</text><text x="334" y="118">02   NORMALISE</text><text x="632" y="118">03   RECONSTRUCT</text><text x="937" y="118">04   EXPLORE</text>
-</g>
-<g stroke="#325682" fill="#132b4b">
-<rect x="40" y="142" width="239" height="112" rx="12"/>
-<rect x="334" y="142" width="242" height="112" rx="12"/>
-<rect x="632" y="142" width="250" height="112" rx="12"/>
-<rect x="937" y="142" width="223" height="112" rx="12" stroke="#54d7c8"/>
-<rect x="40" y="312" width="239" height="112" rx="12"/>
-<rect x="334" y="312" width="242" height="112" rx="12"/>
-<rect x="632" y="312" width="250" height="112" rx="12"/>
-<rect x="937" y="312" width="223" height="112" rx="12" stroke="#54d7c8"/>
-<rect x="40" y="480" width="536" height="97" rx="12" stroke-dasharray="5 5"/>
-<rect x="632" y="480" width="528" height="97" rx="12" stroke="#7c83cb"/>
-</g>
-<g fill="none" stroke="#79acff" stroke-width="2.5" marker-end="url(#arrow)">
-<path d="M279 198H328"/><path d="M576 198H626"/><path d="M882 198H931"/>
-<path d="M757 254V306"/><path d="M882 368H909V232H931"/>
-<path d="M1049 254V306"/><path d="M279 368H328"/><path d="M576 368H626"/>
-<path d="M757 424V474"/><path d="M1140 480V430"/>
-<path d="M300 480V277H455V260" stroke-dasharray="6 6"/>
-</g>
-<g fill="#f2f6ff" font-weight="600" font-size="23">
-<text x="59" y="179">OpenSky archives</text><text x="354" y="179">Canonical model</text><text x="652" y="179">Python + ClickHouse</text><text x="957" y="179" fill="#78e6d3">FastAPI</text>
-<text x="59" y="349">Weather + runways</text><text x="354" y="349">Reference data</text><text x="652" y="349">dbt airport mart</text><text x="957" y="349" fill="#78e6d3">Browser views</text>
-<text x="59" y="519">Optional live collector</text><text x="652" y="519">Validation results in ClickHouse</text>
-</g>
-<g fill="#c4d5ed" font-size="19">
-<text x="59" y="211">ADS-B state vectors</text><text x="59" y="237">Two recorded days</text>
-<text x="354" y="211">Pydantic contract</text><text x="354" y="237">Arrow batches</text>
-<text x="652" y="211">Legs and touchdowns</text><text x="652" y="237">ASMA entry and transit</text>
-<text x="957" y="211">Read-only queries</text><text x="957" y="237">Provenance</text>
-<text x="59" y="381">IEM METAR</text><text x="59" y="407">OurAirports</text>
-<text x="354" y="381">Weather reports</text><text x="354" y="407">Runway geometry</text>
-<text x="652" y="381">15-minute intervals</text><text x="652" y="407">Coverage and weather</text>
-<text x="957" y="381">Airport · Flight</text><text x="957" y="407">Validation</text>
-<text x="59" y="552">CRC spool → sealed files → verified object storage</text>
-<text x="652" y="552">OPDI timings and EUROCONTROL daily counts</text>
-</g></svg>
+<path d="M860 245h35" fill="none" stroke="#82A6DF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<circle cx="895" cy="245" r="4.5" fill="#195CCB"/>
+<path d="M860 380h35" fill="none" stroke="#82A6DF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<circle cx="895" cy="380" r="4.5" fill="#195CCB"/>
+<path d="M860 515h35" fill="none" stroke="#82A6DF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<circle cx="895" cy="515" r="4.5" fill="#195CCB"/>
+<path d="M860 650h35" fill="none" stroke="#82A6DF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<circle cx="895" cy="650" r="4.5" fill="#195CCB"/>
+<path d="M982 245h72" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<rect x="1060" y="190" width="330" height="111" rx="14" fill="#EFFAF8" stroke="#A6D9D3" stroke-width="1.7"/>
+<path d="M7 6 1 12l6 6m10-12 6 6-6 6M14 3l-4 18" transform="translate(1082 216) scale(1.5)" fill="none" stroke="#007D78" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1138" y="230" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">FastAPI</text>
+<text x="1138" y="262" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Read-only HTTP API</text>
+<path d="M1225 303v46" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<rect x="1060" y="356" width="330" height="350" rx="14" fill="white" stroke="#CBD8E7" stroke-width="1.7"/>
+<path d="M3 3v18h19M8 17v-5m6 5V5m6 12V9" transform="translate(1082 388) scale(1.5)" fill="none" stroke="#007D78" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1138" y="402" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">Airport</text>
+<text x="1138" y="434" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Timeline and weather</text>
+<path d="M1080 474h290" fill="none" stroke="#DFE7EF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<path d="M2 16l8-5-4-7 3-1 7 5 4-2q4-1 2 3l-7 5-2 8h-3l-1-6-5 3Z" transform="translate(1082 503) scale(1.5)" fill="none" stroke="#007D78" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1138" y="517" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">Flight</text>
+<text x="1138" y="549" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Track and altitude</text>
+<path d="M1080 589h290" fill="none" stroke="#DFE7EF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<path d="M12 2l9 4v6q0 6-9 10-9-4-9-10V6ZM8 12l3 3 5-6" transform="translate(1082 618) scale(1.5)" fill="none" stroke="#007D78" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1138" y="632" font-size="24" font-weight="700" fill="#0D2345" letter-spacing="0">Validation</text>
+<text x="1138" y="664" font-size="20" font-weight="400" fill="#435B75" letter-spacing="0">Evidence and limits</text>
+<path d="M50 750H1390" fill="none" stroke="#CBD8E7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" />
+<path d="M2 12h5l3-9 4 18 3-9h5" transform="translate(50 784) scale(1.6)" fill="none" stroke="#007D78" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="108" y="811" font-size="24" font-weight="700" fill="#007D78" letter-spacing="0">Optional live collection</text>
+<text x="451" y="810" font-size="22" font-weight="600" fill="#0D2345" letter-spacing="0">OpenSky REST</text>
+<text x="730" y="810" font-size="22" font-weight="600" fill="#0D2345" letter-spacing="0">CRC spool</text>
+<text x="976" y="810" font-size="22" font-weight="600" fill="#0D2345" letter-spacing="0">Sealed files</text>
+<text x="1207" y="810" font-size="22" font-weight="600" fill="#0D2345" letter-spacing="0">Cloudflare R2</text>
+<path d="M638 802h44" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<path d="M884 802h44" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<path d="M1135 802h44" fill="none" stroke="#4274cc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none" marker-end="url(#arrow)"/>
+<text x="50" y="870" font-size="22" font-weight="400" fill="#435B75" letter-spacing="0">Live and archived observations share one schema. The dashboard uses the historical replay.</text>
+</svg>
