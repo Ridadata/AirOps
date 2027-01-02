@@ -24,7 +24,7 @@ dependencies = [
     "openpyxl>=3.1,<4",              # EUROCONTROL publishes ground truth as xlsx only
     "truststore>=0.10,<1",           # verify TLS against the OS store, not a bundled CA list
     "fastapi>=0.115,<1",             # read-only query surface over ClickHouse
-    "uvicorn>=0.34,<1",              # ASGI server for the read API
+    "uvicorn>=0.52.4,<1",              # ASGI server for the read API
 ]
 
 [project.optional-dependencies]
