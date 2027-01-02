@@ -47,7 +47,7 @@ dev = [
     "mypy>=2.3.1,<3",
     "pytest>=8.3,<9",
     "pre-commit>=3.8,<5",
-    "import-linter>=2.14,<3",        # enforces: airops.core must not import infrastructure
+    "import-linter>=2.15,<3",        # enforces: airops.core must not import infrastructure
     # Coverage is MEASURED, not gated. No threshold is enforced until there is a
     # baseline to argue from -- a number picked before the first measurement is
     # a target, and targets get gamed.
